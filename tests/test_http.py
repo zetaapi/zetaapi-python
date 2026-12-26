@@ -305,6 +305,24 @@ def test_sleep_and_idle_timeout() -> None:
     assert s.body(6) == {"login": 123, "password": "pw", "server": "Exness-MT5Trial9", "sleepAfterMinutes": 15}
 
 
+def test_copy_links() -> None:
+    link = {"id": "L1", "sourceAccountId": "A", "targetAccountId": "B", "status": "active"}
+    z, s = make([ok(link, 201), ok({"data": [link]}), ok({**link, "positions": []}), ok({**link, "status": "paused"}),
+                 ok({"data": [{"id": "E1", "type": "opened"}]}), {"status": 204}])
+    assert z.copy.create("A", "B", sizing={"mode": "multiplier", "value": 0.5}, symbol_map={"XAUUSD": "GOLD"}, reverse=True)["id"] == "L1"
+    assert (s.calls[0].method, s.calls[0].url.path) == ("POST", "/v1/copy/links")
+    assert s.body(0) == {"sourceAccountId": "A", "targetAccountId": "B", "sizing": {"mode": "multiplier", "value": 0.5},
+                         "symbolMap": {"XAUUSD": "GOLD"}, "reverse": True}
+    assert len(z.copy.list()) == 1
+    assert z.copy.get("L1")["positions"] == []
+    assert z.copy.update("L1", status="paused", symbols=None)["status"] == "paused"
+    assert (s.calls[3].method, s.calls[3].url.path, s.body(3)) == ("PATCH", "/v1/copy/links/L1", {"symbols": None, "status": "paused"})
+    assert z.copy.events("L1", limit=5)[0]["type"] == "opened"
+    assert (s.calls[4].url.path, s.calls[4].url.query) == ("/v1/copy/links/L1/events", b"limit=5")
+    z.copy.delete("L1")
+    assert (s.calls[5].method, s.calls[5].url.path) == ("DELETE", "/v1/copy/links/L1")
+
+
 def test_requires_key() -> None:
     with pytest.raises(ZetaError):
         Zeta("")

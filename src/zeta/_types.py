@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 if sys.version_info >= (3, 11):
     from typing import Literal, NotRequired, TypedDict
@@ -406,3 +406,52 @@ class StatusEvent(TypedDict):
 
 
 Json = Any
+
+
+class CopySizing(TypedDict, total=False):
+    """How a copied order is sized. ``value`` is optional for balanceRatio (default 1)."""
+    mode: str  # multiplier | fixedLot | balanceRatio
+    value: float
+
+
+class CopiedPosition(TypedDict):
+    sourceTicket: int
+    targetTicket: Optional[int]
+    symbol: str
+    targetSymbol: Optional[str]
+    volume: Optional[float]
+    status: str
+
+
+class _CopyLinkBase(TypedDict):
+    id: str
+    sourceAccountId: str
+    targetAccountId: str
+    sizing: CopySizing
+    symbols: Optional[List[str]]
+    symbolMap: Optional[Dict[str, str]]
+    maxVolume: Optional[float]
+    reverse: bool
+    copyStops: bool
+    status: str  # active | paused | stopped
+    statusReason: Optional[str]
+    createdAt: str
+
+
+class CopyLink(_CopyLinkBase, total=False):
+    """A master account copied to a follower account. ``positions`` only from ``copy.get``."""
+    positions: List[CopiedPosition]
+
+
+class CopyEvent(TypedDict):
+    """One copied action or skip. Also the data of a ``copy`` stream event."""
+    id: str
+    linkId: str
+    type: str  # opened | partially_closed | closed | modified | skipped | failed | stopped
+    sourceTicket: Optional[int]
+    targetTicket: Optional[int]
+    symbol: Optional[str]
+    volume: Optional[float]
+    reason: Optional[str]
+    orderId: Optional[str]
+    at: str

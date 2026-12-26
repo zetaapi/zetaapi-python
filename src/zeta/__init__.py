@@ -16,7 +16,7 @@ from ._sse import Event, SseMessage, SseParser
 from ._types import (
     Account, AccountInfo, AccountPage, AccountStatus, Broker, Candle, Candles, Deal, Deals, InfoSnapshot, Order,
     OrdersSnapshot, OrderStatus, PendingOrder, Position, PositionsSnapshot, Quote, Settings, StatusEvent, SymbolSpec, Tick,
-    Timeframe, Usage, UsageDay, Stats,
+    Timeframe, Usage, UsageDay, Stats, CopyEvent, CopyLink, CopySizing,
     DailyLossRule, MaxDrawdownRule, RiskLimit, Risk, RiskRules, RiskState, RiskMeter, RiskBreach, RiskEvent,
 )
 
@@ -38,6 +38,6 @@ __all__ = [
     "Stream", "AsyncStream", "Event", "SseMessage", "SseParser", "UNSET", "DEFAULT_BASE_URL", "__version__",
     "Account", "AccountInfo", "Stats", "AccountPage", "AccountStatus", "Broker", "Candle", "Candles", "Deal", "Deals", "InfoSnapshot",
     "Order", "OrdersSnapshot", "OrderStatus", "PendingOrder", "Position", "PositionsSnapshot", "Quote", "Settings", "StatusEvent",
-    "SymbolSpec", "Tick", "Timeframe", "Usage", "UsageDay",
+    "SymbolSpec", "Tick", "Timeframe", "Usage", "UsageDay", "CopyEvent", "CopyLink", "CopySizing",
     "DailyLossRule", "MaxDrawdownRule", "RiskLimit", "Risk", "RiskRules", "RiskState", "RiskMeter", "RiskBreach", "RiskEvent",
 ]

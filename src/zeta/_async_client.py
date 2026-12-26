@@ -14,7 +14,7 @@ from ._base import UNSET, RequestSpec, Time
 from ._errors import ZetaError, error_from_response
 from ._sse import Event, SseMessage, SseParser
 from ._types import (
-    Account, AccountPage, Broker, Candles, Deals, Stats, Risk, InfoSnapshot, Order, OrdersSnapshot, PositionsSnapshot, Quote, SymbolSpec,
+    Account, AccountPage, Broker, Candles, CopyEvent, CopyLink, CopySizing, Deals, Stats, Risk, InfoSnapshot, Order, OrdersSnapshot, PositionsSnapshot, Quote, SymbolSpec,
     Settings, Timeframe, Usage,
 )
 
@@ -85,6 +85,7 @@ class AsyncZeta:
             raise ZetaError(0, "missing_api_key", "api_key is required")
         self._http = _AsyncHttp(api_key, base_url, max_retries, timeout, retry_base, retry_max, http_client, transport)
         self.accounts = AsyncAccounts(self._http)
+        self.copy = AsyncCopy(self._http)
 
     def account(self, account_id: str) -> "AsyncAccountHandle":
         return AsyncAccountHandle(self._http, account_id)
@@ -121,6 +122,49 @@ class AsyncZeta:
 
     async def __aexit__(self, *exc: Any) -> None:
         await self.aclose()
+
+
+class AsyncCopy:
+    """Copy links (``zeta.copy``): a link copies every trade of a master account to a follower
+    account (open, partial closes, close, stop changes). Both accounts stay connected while the
+    link is active. One master can have many followers, one link each."""
+
+    def __init__(self, http: _AsyncHttp) -> None:
+        self._http = http
+
+    async def create(self, source_account_id: str, target_account_id: str, *, sizing: CopySizing,
+               symbols: Optional[List[str]] = None, symbol_map: Optional[Dict[str, str]] = None, max_volume: Optional[float] = None,
+               reverse: Optional[bool] = None, copy_stops: Optional[bool] = None, status: Optional[str] = None) -> CopyLink:
+        """Links a master to a follower. Positions the master already holds are not copied.
+
+        sizing: {"mode": "multiplier", "value": 0.5}, {"mode": "fixedLot", "value": 0.1} or {"mode": "balanceRatio"}."""
+        body = {"sourceAccountId": source_account_id, "targetAccountId": target_account_id, "sizing": sizing, **b.params(
+            symbols=symbols, symbolMap=symbol_map, maxVolume=max_volume, reverse=reverse, copyStops=copy_stops, status=status)}
+        return cast(CopyLink, await self._http.request(RequestSpec("POST", "/v1/copy/links", body=body, retry="never")))
+
+    async def list(self) -> List[CopyLink]:
+        return cast(List[CopyLink], (await self._http.get("/v1/copy/links"))["data"])
+
+    async def get(self, link_id: str) -> CopyLink:
+        """The link, with ``positions``: the copies open now."""
+        return cast(CopyLink, await self._http.get(f"/v1/copy/links/{b.seg(link_id)}"))
+
+    async def update(self, link_id: str, *, sizing: Any = UNSET, symbols: Any = UNSET, symbol_map: Any = UNSET, max_volume: Any = UNSET,
+               reverse: Any = UNSET, copy_stops: Any = UNSET, status: Any = UNSET) -> CopyLink:
+        """Changes the settings given (None removes symbols, symbol_map or max_volume).
+
+        status="paused" pauses the link, status="active" starts it again."""
+        body = b.modify_body(sizing=sizing, symbols=symbols, symbolMap=symbol_map, maxVolume=max_volume, reverse=reverse,
+                             copyStops=copy_stops, status=status)
+        return cast(CopyLink, await self._http.request(RequestSpec("PATCH", f"/v1/copy/links/{b.seg(link_id)}", body=body, retry="never")))
+
+    async def delete(self, link_id: str) -> None:
+        """Ends the copying. Positions already copied stay open on the follower."""
+        await self._http.request(RequestSpec("DELETE", f"/v1/copy/links/{b.seg(link_id)}", retry="never"))
+
+    async def events(self, link_id: str, *, limit: Optional[int] = None) -> List[CopyEvent]:
+        """What was copied and what was skipped, newest first (limit 1-200, default 50)."""
+        return cast(List[CopyEvent], (await self._http.get(f"/v1/copy/links/{b.seg(link_id)}/events", limit=limit))["data"])
 
 
 class AsyncAccounts:
