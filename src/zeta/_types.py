@@ -191,6 +191,39 @@ class Deals(TypedDict):
     truncated: bool
 
 
+class SideStats(TypedDict):
+    trades: int
+    wonTrades: int
+    netProfit: float
+
+
+class SymbolStats(TypedDict):
+    symbol: str
+    trades: int
+    wonTrades: int
+    volume: float
+    netProfit: float
+
+
+class DayStats(TypedDict):
+    date: str
+    trades: int
+    netProfit: float
+    balance: Optional[float]
+
+
+Stats = TypedDict("Stats", {
+    "from": str, "to": str, "currency": Optional[str], "startBalance": Optional[float], "endBalance": Optional[float],
+    "deposits": float, "withdrawals": float, "netProfit": float, "grossProfit": float, "grossLoss": float,
+    "commission": float, "swap": float, "fee": float, "growthPercent": Optional[float],
+    "trades": int, "wonTrades": int, "lostTrades": int, "winRatePercent": Optional[float], "profitFactor": Optional[float],
+    "expectancy": Optional[float], "averageWin": Optional[float], "averageLoss": Optional[float],
+    "bestTrade": Optional[float], "worstTrade": Optional[float], "maxConsecutiveWins": int, "maxConsecutiveLosses": int,
+    "volume": float, "averageHoldingSeconds": Optional[int], "maxDrawdown": float, "maxDrawdownPercent": Optional[float],
+    "long": SideStats, "short": SideStats, "bySymbol": List[SymbolStats], "daily": List[DayStats], "truncated": bool,
+})
+
+
 class OrderError(TypedDict):
     code: str
     message: str

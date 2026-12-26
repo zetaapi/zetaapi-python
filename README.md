@@ -128,6 +128,7 @@ login/password/server), `account_stopped` (see `err.details["account"]["statusRe
 | `candles(symbol, timeframe, *, limit, from_, to)` | `{"symbol", "brokerSymbol", "timeframe", "truncated", "data": [Candle]}`, oldest first |
 | `symbols(search=None)` | `[SymbolSpec]` |
 | `history.deals(*, from_, to, limit)` | `{"data": [Deal], "truncated"}` |
+| `stats(*, from_, to)` | `Stats`: profit, win rate, profit factor, drawdown, growth, per symbol and per day |
 | `place_order(symbol, side, volume, *, type="market", price, sl, tp, deviation, expiration, comment, client_ref, idempotency_key)` | `Order` |
 | `close_position(ticket, *, volume, comment, idempotency_key)` | `Order` |
 | `modify_position(ticket, *, sl, tp)` | `Order` (not given = keep, `None` = remove) |

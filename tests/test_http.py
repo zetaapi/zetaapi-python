@@ -37,6 +37,7 @@ def test_query_strings() -> None:
         ok({"data": [], "truncated": False}),
         ok({"from": "a", "to": "b", "data": [], "totals": {}}),
         ok({"data": []}),
+        ok({"trades": 3}),
     ])
     acc = z.account(ACC)
     assert acc.quotes(["EURUSD", "XAUUSD"])[0]["symbol"] == "EURUSD"
@@ -44,7 +45,9 @@ def test_query_strings() -> None:
     acc.history.deals(limit=5)
     z.usage(from_=date(2026, 11, 1), to="2026-11-16")
     acc.symbols()
+    assert acc.stats(from_=datetime(2026, 12, 1, tzinfo=timezone.utc))["trades"] == 3
     q = [c.url.params for c in s.calls]
+    assert s.calls[5].url.path.endswith("/stats") and dict(q[5]) == {"from": "2026-12-01T00:00:00Z"}
     assert q[0]["symbols"] == "EURUSD,XAUUSD"
     assert dict(q[1]) == {"symbol": "EURUSD", "timeframe": "M5", "limit": "10", "from": "2026-01-01T00:00:00Z"}
     assert dict(q[2]) == {"limit": "5"}

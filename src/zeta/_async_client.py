@@ -14,7 +14,7 @@ from ._base import UNSET, RequestSpec, Time
 from ._errors import ZetaError, error_from_response
 from ._sse import Event, SseMessage, SseParser
 from ._types import (
-    Account, AccountPage, Broker, Candles, Deals, InfoSnapshot, Order, OrdersSnapshot, PositionsSnapshot, Quote, SymbolSpec,
+    Account, AccountPage, Broker, Candles, Deals, Stats, InfoSnapshot, Order, OrdersSnapshot, PositionsSnapshot, Quote, SymbolSpec,
     Settings, Timeframe, Usage,
 )
 
@@ -227,6 +227,10 @@ class AsyncAccountHandle:
         return cast(Candles, await self._http.get(
             f"{self._base}/candles", symbol=symbol, timeframe=timeframe, limit=limit, **{"from": b.iso(from_), "to": b.iso(to)},
         ))
+
+    async def stats(self, *, from_: Optional[Time] = None, to: Optional[Time] = None) -> Stats:
+        """Trading statistics for a period (default: the last 30 days)."""
+        return cast(Stats, await self._http.get(f"{self._base}/stats", **{"from": b.iso(from_), "to": b.iso(to)}))
 
     async def symbols(self, search: Optional[str] = None) -> List[SymbolSpec]:
         return cast(List[SymbolSpec], (await self._http.get(f"{self._base}/symbols", search=search))["data"])

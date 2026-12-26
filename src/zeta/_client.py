@@ -13,7 +13,7 @@ from ._base import UNSET, RequestSpec, Time
 from ._errors import ZetaError, error_from_response
 from ._sse import Event, SseMessage, SseParser
 from ._types import (
-    Account, AccountInfo, AccountPage, Broker, Candles, Deals, InfoSnapshot, Order, OrdersSnapshot, PositionsSnapshot,
+    Account, AccountInfo, AccountPage, Broker, Candles, Deals, Stats, InfoSnapshot, Order, OrdersSnapshot, PositionsSnapshot,
     Quote, Settings, SymbolSpec, Timeframe, Usage,
 )
 
@@ -242,6 +242,11 @@ class AccountHandle:
         return cast(Candles, self._http.get(
             f"{self._base}/candles", symbol=symbol, timeframe=timeframe, limit=limit, **{"from": b.iso(from_), "to": b.iso(to)},
         ))
+
+    def stats(self, *, from_: Optional[Time] = None, to: Optional[Time] = None) -> Stats:
+        """Trading statistics for a period (default: the last 30 days): profit, win rate, profit
+        factor, drawdown, growth, per symbol and per day."""
+        return cast(Stats, self._http.get(f"{self._base}/stats", **{"from": b.iso(from_), "to": b.iso(to)}))
 
     def symbols(self, search: Optional[str] = None) -> List[SymbolSpec]:
         return cast(List[SymbolSpec], self._http.get(f"{self._base}/symbols", search=search)["data"])

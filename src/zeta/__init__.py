@@ -16,7 +16,7 @@ from ._sse import Event, SseMessage, SseParser
 from ._types import (
     Account, AccountInfo, AccountPage, AccountStatus, Broker, Candle, Candles, Deal, Deals, InfoSnapshot, Order,
     OrdersSnapshot, OrderStatus, PendingOrder, Position, PositionsSnapshot, Quote, Settings, StatusEvent, SymbolSpec, Tick,
-    Timeframe, Usage, UsageDay,
+    Timeframe, Usage, UsageDay, Stats,
 )
 
 if TYPE_CHECKING:
@@ -35,7 +35,7 @@ def __getattr__(name: str) -> Any:
 __all__ = [
     "Zeta", "AsyncZeta", "ZetaError", "ZetaSocket", "Accounts", "AsyncAccounts", "AccountHandle", "AsyncAccountHandle",
     "Stream", "AsyncStream", "Event", "SseMessage", "SseParser", "UNSET", "DEFAULT_BASE_URL", "__version__",
-    "Account", "AccountInfo", "AccountPage", "AccountStatus", "Broker", "Candle", "Candles", "Deal", "Deals", "InfoSnapshot",
+    "Account", "AccountInfo", "Stats", "AccountPage", "AccountStatus", "Broker", "Candle", "Candles", "Deal", "Deals", "InfoSnapshot",
     "Order", "OrdersSnapshot", "OrderStatus", "PendingOrder", "Position", "PositionsSnapshot", "Quote", "Settings", "StatusEvent",
     "SymbolSpec", "Tick", "Timeframe", "Usage", "UsageDay",
 ]
