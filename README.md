@@ -86,11 +86,11 @@ Zeta(
 
 | Method | Returns |
 |---|---|
-| `zeta.accounts.create(login, password, server, *, platform=None, external_ref=None, read_only=None)` | `Account` (status `provisioning`). `read_only=True` with the account's investor password: reads work, trading raises `ZetaError` `read_only_account` |
+| `zeta.accounts.create(login, password, server, *, platform=None, external_ref=None, read_only=None, sleep_after_minutes=None)` | `Account` (status `provisioning`). `read_only=True` with the account's investor password: reads work, trading raises `ZetaError` `read_only_account` |
 | `zeta.accounts.list(*, limit, cursor, external_ref)` | `{"data": [Account], "nextCursor"}` |
 | `zeta.accounts.list_all(*, limit, external_ref)` | iterator (async iterator) over every account |
 | `zeta.accounts.get(account_id)` | `Account` |
-| `zeta.accounts.update_credentials(account_id, password, *, server=None)` | `Account` |
+| `zeta.accounts.update_credentials(account_id, password, *, server=None, read_only=None)` | `Account` |
 | `zeta.accounts.sleep(account_id)` | `Account` with status `sleeping`: the terminal closes and connected time stops counting. Positions stay at the broker; the next data or trading request wakes it. Works with a read-only key |
 | `zeta.accounts.update(account_id, *, sleep_after_minutes)` | `Account`. The account's own idle timeout in minutes (5-120); `None` = the workspace's setting |
 | `zeta.accounts.delete(account_id)` | `None` (terminal stops; positions stay open at the broker) |
@@ -134,9 +134,9 @@ login/password/server), `account_stopped` (see `err.details["account"]["statusRe
 | `reset_risk()`, `delete_risk()` | `Risk` after ending a breach and measuring afresh; `None` after removing the rules |
 | `place_order(symbol, side, volume, *, type="market", price, sl, tp, deviation, expiration, comment, client_ref, idempotency_key)` | `Order` |
 | `close_position(ticket, *, volume, comment, idempotency_key)` | `Order` |
-| `modify_position(ticket, *, sl, tp)` | `Order` (not given = keep, `None` = remove) |
-| `modify_order(ticket, *, price, sl, tp, expiration)` | `Order` |
-| `cancel_order(ticket)` | `Order` |
+| `modify_position(ticket, *, sl, tp, idempotency_key)` | `Order` (not given = keep, `None` = remove) |
+| `modify_order(ticket, *, price, sl, tp, expiration, idempotency_key)` | `Order` |
+| `cancel_order(ticket, *, idempotency_key)` | `Order` |
 | `get_order(order_id)` | `Order` |
 | `wait_for_order(order_id, *, timeout=120, interval=2)` | `Order` once its outcome is known |
 | `stream(symbols=None, *, on_tick, on_account, on_positions, on_orders, on_status, on_subscribed, on_risk, on_event, on_error)` | `Stream` |
