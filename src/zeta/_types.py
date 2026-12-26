@@ -1,0 +1,268 @@
+"""Response shapes of the Zeta API (see docs/API.md). Plain dicts at runtime; keys are the API's camelCase."""
+
+from __future__ import annotations
+
+import sys
+from typing import Any, List, Optional
+
+if sys.version_info >= (3, 11):
+    from typing import Literal, NotRequired, TypedDict
+else:  # pragma: no cover
+    from typing_extensions import Literal, NotRequired, TypedDict
+
+AccountStatus = Literal[
+    "provisioning", "connecting", "connected", "broker_unreachable", "auth_failed",
+    "disconnected", "stale", "stopped", "sleeping",
+]
+Timeframe = Literal["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1", "MN1"]
+Side = Literal["buy", "sell"]
+OrderType = Literal["market", "limit", "stop"]
+OrderStatus = Literal["pending", "sent", "filled", "partially_filled", "placed", "done", "rejected", "unknown"]
+
+
+class Account(TypedDict):
+    id: str
+    externalRef: Optional[str]
+    platform: str
+    login: int
+    server: str
+    status: AccountStatus
+    statusReason: Optional[str]
+    isDemo: Optional[bool]
+    readOnly: bool
+    sleepAfterMinutes: Optional[int]
+    createdAt: str
+    updatedAt: str
+
+
+class Settings(TypedDict):
+    """Workspace settings (``GET /v1/settings``)."""
+
+    sleepAfterMinutes: Optional[int]
+    sleepAfterMinutesCustom: bool
+    sleepAfterMinutesDefault: Optional[int]
+    sleepAfterMinutesMin: int
+    sleepAfterMinutesMax: int
+
+
+class AccountPage(TypedDict):
+    data: List[Account]
+    nextCursor: Optional[str]
+
+
+class AccountInfo(TypedDict):
+    balance: float
+    equity: float
+    margin: float
+    freeMargin: float
+    marginLevel: float
+    profit: float
+    leverage: int
+    currency: str
+    isDemo: bool
+
+
+class Position(TypedDict):
+    ticket: int
+    symbol: str
+    brokerSymbol: str
+    side: Side
+    volume: float
+    openPrice: float
+    currentPrice: float
+    sl: Optional[float]
+    tp: Optional[float]
+    profit: float
+    swap: float
+    openTime: str
+    comment: str
+    magic: Optional[str]
+
+
+class PendingOrder(TypedDict):
+    ticket: int
+    symbol: str
+    brokerSymbol: str
+    type: str
+    volume: float
+    price: float
+    sl: Optional[float]
+    tp: Optional[float]
+    createdAt: str
+    expiration: Optional[str]
+    comment: str
+    magic: Optional[str]
+
+
+class InfoSnapshot(TypedDict):
+    asOf: str
+    stale: bool
+    data: AccountInfo
+
+
+class PositionsSnapshot(TypedDict):
+    asOf: str
+    stale: bool
+    data: List[Position]
+
+
+class OrdersSnapshot(TypedDict):
+    asOf: str
+    stale: bool
+    data: List[PendingOrder]
+
+
+class Quote(TypedDict):
+    symbol: str
+    brokerSymbol: str
+    bid: float
+    ask: float
+    spread: int
+    time: str
+
+
+Tick = Quote
+
+
+class Candle(TypedDict):
+    time: str
+    open: float
+    high: float
+    low: float
+    close: float
+    tickVolume: int
+    spread: int
+    volume: int
+
+
+class Candles(TypedDict):
+    symbol: str
+    brokerSymbol: str
+    timeframe: Timeframe
+    truncated: bool
+    data: List[Candle]
+
+
+class SymbolSpec(TypedDict):
+    symbol: str
+    brokerSymbol: str
+    description: str
+    digits: int
+    point: float
+    contractSize: float
+    volumeMin: float
+    volumeMax: float
+    volumeStep: float
+    stopsLevel: int
+    tradable: bool
+    currencyBase: str
+    currencyProfit: str
+
+
+class Deal(TypedDict):
+    ticket: int
+    order: int
+    positionId: int
+    symbol: str
+    brokerSymbol: str
+    type: str
+    entry: str
+    volume: float
+    price: float
+    profit: float
+    commission: float
+    swap: float
+    fee: float
+    # Stop loss / take profit: on the "in" deal the levels the position was opened with, on the
+    # closing deal the levels it had when it closed.
+    sl: Optional[float]
+    tp: Optional[float]
+    # Why the deal happened: "client", "mobile", "web", "expert" (a program, which includes orders sent
+    # through Zeta), "sl", "tp", "so" (stop out), "rollover", "vmargin", "split", "corporate_action",
+    # "other". MT4: "sl", "tp" or "so" on the closing row, otherwise None.
+    reason: Optional[str]
+    time: str
+    comment: str
+    magic: Optional[str]
+
+
+class Deals(TypedDict):
+    data: List[Deal]
+    truncated: bool
+
+
+class OrderError(TypedDict):
+    code: str
+    message: str
+
+
+class Order(TypedDict):
+    """Zeta's record of a trading action.
+
+    status filled / partially_filled / placed / done = done; sent / unknown / pending = outcome
+    not known yet (poll ``get_order``, never retry with a new key); rejected arrives as ZetaError.
+    """
+
+    id: str
+    action: str
+    status: OrderStatus
+    symbol: Optional[str]
+    brokerSymbol: Optional[str]
+    side: Optional[str]
+    type: Optional[str]
+    volume: Optional[float]
+    price: Optional[float]
+    sl: Optional[float]
+    tp: Optional[float]
+    targetTicket: Optional[int]
+    position: Optional[int]
+    order: Optional[int]
+    deal: Optional[int]
+    fillPrice: Optional[float]
+    filledVolume: Optional[float]
+    remainingVolume: Optional[float]
+    retcode: Optional[int]
+    error: Optional[OrderError]
+    clientRef: Optional[str]
+    comment: Optional[str]
+    magic: Optional[str]
+    createdAt: str
+    updatedAt: str
+
+
+class UsageDay(TypedDict):
+    day: str
+    accountMinutesAwake: int
+    trades: int
+    apiRequests: int
+    minimumMinutes: int
+
+
+class UsageTotals(TypedDict):
+    accountMinutesAwake: int
+    trades: int
+    apiRequests: int
+    minimumMinutes: int
+
+
+# "from" is a Python keyword: functional syntax.
+Usage = TypedDict("Usage", {"from": str, "to": str, "data": List[UsageDay], "totals": UsageTotals})
+
+
+class Broker(TypedDict):
+    id: str
+    name: str
+    platform: str
+    tested: bool
+    source: str
+    servers: List[str]
+    serverPrefixes: List[str]
+    listPrefixes: NotRequired[List[str]]
+
+
+class StatusEvent(TypedDict):
+    status: AccountStatus
+    statusReason: Optional[str]
+
+
+Json = Any

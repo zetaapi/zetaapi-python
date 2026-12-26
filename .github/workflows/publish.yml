@@ -1,0 +1,25 @@
+# Publishes this package to PyPI. Manual only: Actions -> Publish -> Run workflow.
+name: Publish
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pypi:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write # PyPI trusted publishing, no token stored
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e ".[dev]" build twine
+      - run: python -m pytest -q
+      - run: python -m build && python -m twine check dist/*
+      - uses: pypa/gh-action-pypi-publish@release/v1
