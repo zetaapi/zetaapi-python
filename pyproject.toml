@@ -37,6 +37,7 @@ dev = ["websockets>=14", "pytest>=8", "pytest-asyncio>=0.23", "mypy>=1.8"]
 
 [project.urls]
 Homepage = "https://zetaapi.cloud"
+Repository = "https://github.com/zetaapi/zetaapi-python"
 Documentation = "https://zetaapi.cloud/docs"
 Changelog = "https://zetaapi.cloud/docs/changelog"
 
