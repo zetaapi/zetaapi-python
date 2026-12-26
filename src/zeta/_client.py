@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Union, cast
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Union, cast
 
 import httpx
 
@@ -13,7 +13,7 @@ from ._base import UNSET, RequestSpec, Time
 from ._errors import ZetaError, error_from_response
 from ._sse import Event, SseMessage, SseParser
 from ._types import (
-    Account, AccountInfo, AccountPage, Broker, Candles, Deals, Stats, InfoSnapshot, Order, OrdersSnapshot, PositionsSnapshot,
+    Account, AccountInfo, AccountPage, Broker, Candles, Deals, Stats, Risk, InfoSnapshot, Order, OrdersSnapshot, PositionsSnapshot,
     Quote, Settings, SymbolSpec, Timeframe, Usage,
 )
 
@@ -248,6 +248,33 @@ class AccountHandle:
         factor, drawdown, growth, per symbol and per day."""
         return cast(Stats, self._http.get(f"{self._base}/stats", **{"from": b.iso(from_), "to": b.iso(to)}))
 
+    # ---- risk rules ----
+
+    def risk(self) -> Risk:
+        """The account's risk rules and how close it is to each limit (``rules`` and ``state`` are None when none are set)."""
+        return cast(Risk, self._http.get(f"{self._base}/risk"))
+
+    def set_risk(self, *, daily_loss: Optional[Mapping[str, Any]] = None, max_drawdown: Optional[Mapping[str, Any]] = None,
+                 profit_target: Optional[Mapping[str, Any]] = None, starting_balance: Optional[float] = None,
+                 day_starts_at: Optional[int] = None, time_zone: Optional[str] = None, action: Optional[str] = None) -> Risk:
+        """Sets or replaces the rules Zeta API checks on every account update.
+
+        Give at least one of ``daily_loss``, ``max_drawdown``, ``profit_target``, each as
+        ``{"percent": 5}`` (of the starting balance) or ``{"amount": 5000}`` (account currency).
+        ``daily_loss`` may add ``"reference"``: balance (default), equity or higher. ``max_drawdown``
+        may add ``"mode"``: fixed (default) or trailing. ``action``: notify (default) or close_all
+        (close every position, cancel pending orders, refuse new orders until the trading day ends
+        or ``reset_risk()``). An account with rules stays connected, and connected time is billed."""
+        return cast(Risk, self._http.request(RequestSpec("PUT", f"{self._base}/risk", body=b.risk_body(daily_loss, max_drawdown, profit_target, starting_balance, day_starts_at, time_zone, action), retry="safe")))
+
+    def delete_risk(self) -> None:
+        """Removes the rules (this also ends a breach). Nothing changes at the broker."""
+        self._http.request(RequestSpec("DELETE", f"{self._base}/risk", retry="safe"))
+
+    def reset_risk(self) -> Risk:
+        """Ends a breach and starts measuring again from the account as it is now."""
+        return cast(Risk, self._http.request(RequestSpec("POST", f"{self._base}/risk/reset", body={}, retry="never")))
+
     def symbols(self, search: Optional[str] = None) -> List[SymbolSpec]:
         return cast(List[SymbolSpec], self._http.get(f"{self._base}/symbols", search=search)["data"])
 
@@ -302,7 +329,7 @@ class AccountHandle:
 
     def stream(
         self, symbols: Optional[Iterable[str]] = None, *, on_tick: Handler = None, on_account: Handler = None,
-        on_positions: Handler = None, on_orders: Handler = None, on_status: Handler = None, on_subscribed: Handler = None,
+        on_positions: Handler = None, on_orders: Handler = None, on_status: Handler = None, on_subscribed: Handler = None, on_risk: Handler = None,
         on_event: Optional[Callable[[Event], None]] = None, on_error: Optional[Callable[[ZetaError, bool], None]] = None,
         max_reconnect_delay: float = 30.0, idle_timeout: float = 45.0,
     ) -> "Stream":
@@ -311,7 +338,7 @@ class AccountHandle:
         Iterate it (``for ev in acc.stream(["EURUSD"]): ...``) and/or give callbacks and call ``run()``.
         """
         handlers = {"on_tick": on_tick, "on_account": on_account, "on_positions": on_positions, "on_orders": on_orders,
-                    "on_status": on_status, "on_subscribed": on_subscribed, "on_event": on_event}
+                    "on_status": on_status, "on_subscribed": on_subscribed, "on_risk": on_risk, "on_event": on_event}
         return Stream(self._http, f"{self._base}/stream", b.stream_params(symbols), handlers, on_error, max_reconnect_delay, idle_timeout)
 
 

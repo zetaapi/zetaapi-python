@@ -17,6 +17,7 @@ from ._types import (
     Account, AccountInfo, AccountPage, AccountStatus, Broker, Candle, Candles, Deal, Deals, InfoSnapshot, Order,
     OrdersSnapshot, OrderStatus, PendingOrder, Position, PositionsSnapshot, Quote, Settings, StatusEvent, SymbolSpec, Tick,
     Timeframe, Usage, UsageDay, Stats,
+    DailyLossRule, MaxDrawdownRule, RiskLimit, Risk, RiskRules, RiskState, RiskMeter, RiskBreach, RiskEvent,
 )
 
 if TYPE_CHECKING:
@@ -38,4 +39,5 @@ __all__ = [
     "Account", "AccountInfo", "Stats", "AccountPage", "AccountStatus", "Broker", "Candle", "Candles", "Deal", "Deals", "InfoSnapshot",
     "Order", "OrdersSnapshot", "OrderStatus", "PendingOrder", "Position", "PositionsSnapshot", "Quote", "Settings", "StatusEvent",
     "SymbolSpec", "Tick", "Timeframe", "Usage", "UsageDay",
+    "DailyLossRule", "MaxDrawdownRule", "RiskLimit", "Risk", "RiskRules", "RiskState", "RiskMeter", "RiskBreach", "RiskEvent",
 ]

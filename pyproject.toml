@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "zetaapi"
-version = "0.1.4"
+version = "0.1.5"
 description = "Official Python client for the Zeta API: cloud MetaTrader 4/5 over REST, SSE and WebSocket."
 readme = "README.md"
 license = "MIT"

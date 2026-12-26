@@ -251,6 +251,34 @@ def test_list_all_and_create_body() -> None:
     assert s.calls[3].method == "PATCH" and s.body(3) == {"password": "pw2"}
 
 
+def test_risk_rules() -> None:
+    risk = {"accountId": ACC, "rules": {"action": "close_all"}, "state": {"breached": False, "dailyLoss": {"remaining": 3750}}}
+    z, s = make([ok(risk), ok(risk), ok(risk), {"status": 204, "body": None}])
+    acc = z.account(ACC)
+    assert acc.risk()["state"]["dailyLoss"]["remaining"] == 3750  # type: ignore[index]
+    assert (s.calls[0].method, s.calls[0].url.path) == ("GET", f"/v1/accounts/{ACC}/risk")
+    acc.set_risk(daily_loss={"percent": 5}, max_drawdown={"amount": 4000, "mode": "trailing"}, day_starts_at=0, action="close_all")
+    assert (s.calls[1].method, s.calls[1].url.path) == ("PUT", f"/v1/accounts/{ACC}/risk")
+    # Only what was given is sent (0 is a value); the server fills in the defaults.
+    assert s.body(1) == {"dailyLoss": {"percent": 5}, "maxDrawdown": {"amount": 4000, "mode": "trailing"}, "dayStartsAt": 0, "action": "close_all"}
+    assert acc.reset_risk()["accountId"] == ACC
+    assert (s.calls[2].method, s.calls[2].url.path) == ("POST", f"/v1/accounts/{ACC}/risk/reset")
+    assert acc.delete_risk() is None  # type: ignore[func-returns-value]
+    assert (s.calls[3].method, s.calls[3].url.path) == ("DELETE", f"/v1/accounts/{ACC}/risk")
+
+
+async def test_async_risk_rules() -> None:
+    s = Script([ok({"accountId": ACC, "rules": None, "state": None}), ok({"accountId": ACC}), ok({"accountId": ACC}), {"status": 204, "body": None}])
+    async with AsyncZeta("zk", base_url="https://api.test", transport=httpx.MockTransport(s)) as z:
+        acc = z.account(ACC)
+        assert (await acc.risk())["rules"] is None
+        await acc.set_risk(profit_target={"percent": 8}, time_zone="Europe/Prague")
+        await acc.reset_risk()
+        await acc.delete_risk()
+    assert [c.method for c in s.calls] == ["GET", "PUT", "POST", "DELETE"]
+    assert s.body(1) == {"profitTarget": {"percent": 8}, "timeZone": "Europe/Prague"}
+
+
 def test_read_only_account_bodies() -> None:
     z, s = make([ok({"id": ACC}, 201), ok({"id": ACC})])
     z.accounts.create(123, "investor-pw", "Exness-MT5Trial9", read_only=True)

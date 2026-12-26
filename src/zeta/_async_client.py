@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from typing import Any, AsyncIterator, Callable, Dict, Iterable, List, Optional, Union, cast
+from typing import Any, AsyncIterator, Callable, Dict, Iterable, List, Mapping, Optional, Union, cast
 
 import httpx
 
@@ -14,7 +14,7 @@ from ._base import UNSET, RequestSpec, Time
 from ._errors import ZetaError, error_from_response
 from ._sse import Event, SseMessage, SseParser
 from ._types import (
-    Account, AccountPage, Broker, Candles, Deals, Stats, InfoSnapshot, Order, OrdersSnapshot, PositionsSnapshot, Quote, SymbolSpec,
+    Account, AccountPage, Broker, Candles, Deals, Stats, Risk, InfoSnapshot, Order, OrdersSnapshot, PositionsSnapshot, Quote, SymbolSpec,
     Settings, Timeframe, Usage,
 )
 
@@ -232,6 +232,24 @@ class AsyncAccountHandle:
         """Trading statistics for a period (default: the last 30 days)."""
         return cast(Stats, await self._http.get(f"{self._base}/stats", **{"from": b.iso(from_), "to": b.iso(to)}))
 
+    async def risk(self) -> Risk:
+        """The account's risk rules and how close it is to each limit."""
+        return cast(Risk, await self._http.get(f"{self._base}/risk"))
+
+    async def set_risk(self, *, daily_loss: Optional[Mapping[str, Any]] = None, max_drawdown: Optional[Mapping[str, Any]] = None,
+                       profit_target: Optional[Mapping[str, Any]] = None, starting_balance: Optional[float] = None,
+                       day_starts_at: Optional[int] = None, time_zone: Optional[str] = None, action: Optional[str] = None) -> Risk:
+        """Sets or replaces the risk rules (see ``AccountHandle.set_risk``)."""
+        return cast(Risk, await self._http.request(RequestSpec("PUT", f"{self._base}/risk", body=b.risk_body(daily_loss, max_drawdown, profit_target, starting_balance, day_starts_at, time_zone, action), retry="safe")))
+
+    async def delete_risk(self) -> None:
+        """Removes the rules (this also ends a breach)."""
+        await self._http.request(RequestSpec("DELETE", f"{self._base}/risk", retry="safe"))
+
+    async def reset_risk(self) -> Risk:
+        """Ends a breach and starts measuring again from the account as it is now."""
+        return cast(Risk, await self._http.request(RequestSpec("POST", f"{self._base}/risk/reset", body={}, retry="never")))
+
     async def symbols(self, search: Optional[str] = None) -> List[SymbolSpec]:
         return cast(List[SymbolSpec], (await self._http.get(f"{self._base}/symbols", search=search))["data"])
 
@@ -278,13 +296,13 @@ class AsyncAccountHandle:
 
     def stream(
         self, symbols: Optional[Iterable[str]] = None, *, on_tick: Handler = None, on_account: Handler = None,
-        on_positions: Handler = None, on_orders: Handler = None, on_status: Handler = None, on_subscribed: Handler = None,
+        on_positions: Handler = None, on_orders: Handler = None, on_status: Handler = None, on_subscribed: Handler = None, on_risk: Handler = None,
         on_event: Optional[Callable[[Event], Any]] = None, on_error: Optional[Callable[[ZetaError, bool], Any]] = None,
         max_reconnect_delay: float = 30.0, idle_timeout: float = 45.0,
     ) -> "AsyncStream":
         """``async for ev in acc.stream(["EURUSD"]): ...`` or callbacks plus ``await stream.run()``."""
         handlers = {"on_tick": on_tick, "on_account": on_account, "on_positions": on_positions, "on_orders": on_orders,
-                    "on_status": on_status, "on_subscribed": on_subscribed, "on_event": on_event}
+                    "on_status": on_status, "on_subscribed": on_subscribed, "on_risk": on_risk, "on_event": on_event}
         return AsyncStream(self._http, f"{self._base}/stream", b.stream_params(symbols), handlers, on_error, max_reconnect_delay, idle_timeout)
 
 

@@ -124,7 +124,7 @@ class ZetaSocket:
     # ---- events ----
 
     def on(self, event: str, fn: Listener) -> Callable[[], None]:
-        """Listeners: tick / account / positions / orders / status / subscribed get ``(data, account_id)``;
+        """Listeners: tick / account / positions / orders / status / subscribed / risk get ``(data, account_id)``;
         open, close (``code, reason, will_reconnect``), error (``ZetaError``), reconnecting (``attempt, delay``).
         Coroutine functions are scheduled as tasks. Returns a function that removes the listener."""
         self._listeners.setdefault(event, set()).add(fn)
@@ -146,11 +146,12 @@ class ZetaSocket:
                         on_tick: Optional[Listener] = None, on_account: Optional[Listener] = None,
                         on_positions: Optional[Listener] = None, on_orders: Optional[Listener] = None,
                         on_status: Optional[Listener] = None, on_subscribed: Optional[Listener] = None,
+                        on_risk: Optional[Listener] = None,
                         on_event: Optional[Listener] = None) -> Dict[str, Any]:
         """Current state at once, then every change. Calling it again replaces the symbols."""
         syms = list(symbols) if symbols is not None else None
         handlers = {"on_tick": on_tick, "on_account": on_account, "on_positions": on_positions, "on_orders": on_orders,
-                    "on_status": on_status, "on_subscribed": on_subscribed, "on_event": on_event}
+                    "on_status": on_status, "on_subscribed": on_subscribed, "on_risk": on_risk, "on_event": on_event}
         self._subs[account_id] = _Sub(syms, {k: v for k, v in handlers.items() if v})
         msg: Dict[str, Any] = {"op": "subscribe", "accountId": account_id}
         if syms is not None:

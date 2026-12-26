@@ -16,7 +16,7 @@ import httpx
 from ._errors import ZetaError, error_from_response
 from ._sse import Event
 
-__version__ = "0.1.4"
+__version__ = "0.1.5"
 DEFAULT_BASE_URL = "https://zetaapi.cloud"
 USER_AGENT = f"zeta-sdk-python/{__version__}"
 
@@ -163,6 +163,14 @@ def params(**kw: Any) -> Dict[str, Any]:
     return {k: v for k, v in kw.items() if v is not None and v != ""}
 
 
+def risk_body(daily_loss: Any, max_drawdown: Any, profit_target: Any, starting_balance: Any, day_starts_at: Any,
+              time_zone: Any, action: Any) -> Dict[str, Any]:
+    """The body of PUT /v1/accounts/{id}/risk: only what was given (the server fills in the defaults)."""
+    kw = {"dailyLoss": daily_loss, "maxDrawdown": max_drawdown, "profitTarget": profit_target, "startingBalance": starting_balance,
+          "dayStartsAt": day_starts_at, "timeZone": time_zone, "action": action}
+    return {k: (dict(v) if isinstance(v, Mapping) else v) for k, v in kw.items() if v is not None}
+
+
 def csv(symbols: Union[str, Iterable[str]]) -> str:
     return symbols if isinstance(symbols, str) else ",".join(symbols)
 
@@ -194,7 +202,7 @@ def modify_body(**kw: Any) -> Dict[str, Any]:
 
 HANDLER_NAMES = {
     "tick": "on_tick", "account": "on_account", "positions": "on_positions",
-    "orders": "on_orders", "status": "on_status", "subscribed": "on_subscribed",
+    "orders": "on_orders", "status": "on_status", "subscribed": "on_subscribed", "risk": "on_risk",
 }
 FATAL_STREAM_STATUS = frozenset({400, 401, 403, 404})
 

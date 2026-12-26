@@ -293,6 +293,113 @@ class Broker(TypedDict):
     listPrefixes: NotRequired[List[str]]
 
 
+class RiskLimit(TypedDict, total=False):
+    """A limit: ``percent`` of the starting balance, or ``amount`` in the account currency. Give one."""
+    percent: float
+    amount: float
+
+
+class DailyLossRule(RiskLimit, total=False):
+    reference: Literal["balance", "equity", "higher"]
+
+
+class MaxDrawdownRule(RiskLimit, total=False):
+    mode: Literal["fixed", "trailing"]
+
+
+RiskAction = Literal["notify", "close_all"]
+
+
+class RiskRules(TypedDict):
+    dailyLoss: Optional[DailyLossRule]
+    maxDrawdown: Optional[MaxDrawdownRule]
+    profitTarget: Optional[RiskLimit]
+    startingBalance: Optional[float]
+    dayStartsAt: int
+    timeZone: str
+    action: RiskAction
+
+
+class RiskMeter(TypedDict):
+    """One limit: its size, how much is used and left, and the equity ``level`` that breaches it."""
+    limit: float
+    current: float
+    remaining: float
+    usedPercent: float
+    level: float
+
+
+class RiskDay(TypedDict):
+    startedAt: str
+    endsAt: str
+    startBalance: float
+    startEquity: float
+
+
+class RiskTarget(TypedDict):
+    target: float
+    current: float
+    remaining: float
+    level: float
+    reached: bool
+    reachedAt: Optional[str]
+
+
+class RiskBreach(TypedDict):
+    rule: Literal["daily_loss", "max_drawdown"]
+    at: str
+    equity: float
+    balance: float
+    limit: float
+    level: float
+    action: RiskAction
+    until: Optional[str]
+
+
+class RiskState(TypedDict):
+    asOf: Optional[str]
+    watching: bool
+    currency: Optional[str]
+    balance: Optional[float]
+    equity: Optional[float]
+    startingBalance: Optional[float]
+    highestEquity: Optional[float]
+    day: Optional[RiskDay]
+    dailyLoss: Optional[RiskMeter]
+    maxDrawdown: Optional[RiskMeter]
+    profitTarget: Optional[RiskTarget]
+    deposits: float
+    breached: bool
+    breach: Optional[RiskBreach]
+    tradingBlocked: bool
+    trackingSince: str
+
+
+class Risk(TypedDict):
+    """The risk rules of an account and how close it is to each limit. ``rules`` and ``state`` are None when no rules are set."""
+    accountId: str
+    rules: Optional[RiskRules]
+    state: Optional[RiskState]
+    createdAt: Optional[str]
+    updatedAt: Optional[str]
+
+
+class RiskEvent(TypedDict):
+    """A ``risk`` stream event. ``event`` is breach, target_reached, reset or closed; the other fields depend on it."""
+    event: Literal["breach", "target_reached", "reset", "closed"]
+    at: str
+    state: RiskState
+    rule: NotRequired[str]
+    action: NotRequired[RiskAction]
+    equity: NotRequired[float]
+    limit: NotRequired[float]
+    level: NotRequired[float]
+    reason: NotRequired[str]
+    closed: NotRequired[int]
+    cancelled: NotRequired[int]
+    failed: NotRequired[int]
+
+
 class StatusEvent(TypedDict):
     status: AccountStatus
     statusReason: Optional[str]

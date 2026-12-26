@@ -129,6 +129,9 @@ login/password/server), `account_stopped` (see `err.details["account"]["statusRe
 | `symbols(search=None)` | `[SymbolSpec]` |
 | `history.deals(*, from_, to, limit)` | `{"data": [Deal], "truncated"}` |
 | `stats(*, from_, to)` | `Stats`: profit, win rate, profit factor, drawdown, growth, per symbol and per day |
+| `risk()` | `Risk`: the account's risk rules and, per limit, what is used, what remains and the equity level that breaches it |
+| `set_risk(*, daily_loss, max_drawdown, profit_target, starting_balance, day_starts_at, time_zone, action)` | `Risk`. Limits are `{"percent": 5}` (of the starting balance) or `{"amount": 5000}`; `action` is `notify` or `close_all` |
+| `reset_risk()`, `delete_risk()` | `Risk` after ending a breach and measuring afresh; `None` after removing the rules |
 | `place_order(symbol, side, volume, *, type="market", price, sl, tp, deviation, expiration, comment, client_ref, idempotency_key)` | `Order` |
 | `close_position(ticket, *, volume, comment, idempotency_key)` | `Order` |
 | `modify_position(ticket, *, sl, tp)` | `Order` (not given = keep, `None` = remove) |
@@ -136,12 +139,28 @@ login/password/server), `account_stopped` (see `err.details["account"]["statusRe
 | `cancel_order(ticket)` | `Order` |
 | `get_order(order_id)` | `Order` |
 | `wait_for_order(order_id, *, timeout=120, interval=2)` | `Order` once its outcome is known |
-| `stream(symbols=None, *, on_tick, on_account, on_positions, on_orders, on_status, on_subscribed, on_event, on_error)` | `Stream` |
+| `stream(symbols=None, *, on_tick, on_account, on_positions, on_orders, on_status, on_subscribed, on_risk, on_event, on_error)` | `Stream` |
 
 Times (`from_`, `to`, `expiration`) take a `datetime` (naive = UTC), a `date` or an ISO string.
 `timeframe`: `M1 M5 M15 M30 H1 H4 D1 W1 MN1`. `magic` is a decimal string (64-bit).
 
 Also: `zeta.usage(from_=None, to=None)`, `zeta.me()`, `zeta.brokers()`.
+
+### Risk rules
+
+```python
+acc.set_risk(daily_loss={"percent": 5}, max_drawdown={"percent": 10, "mode": "trailing"},
+             profit_target={"percent": 8}, action="close_all")
+state = acc.risk()["state"]
+print(state["dailyLoss"]["remaining"], state["maxDrawdown"]["level"], state["breached"])
+```
+
+Zeta API checks the rules on every account update, so you do not keep a stream open or do the
+arithmetic. Deposits and withdrawals are not counted as profit or loss. On a breach the stream sends a
+`risk` event (`on_risk`). With `close_all` every position is closed, pending orders are cancelled and
+new orders raise `ZetaError` `risk_limit_breached` until the trading day ends or you call
+`reset_risk()`. A read-only account can use `notify` only. An account with rules stays connected,
+and connected time is billed.
 
 ### Trade results
 
@@ -176,7 +195,7 @@ except ZetaError as err:
 
 `status` is the HTTP status, `0` when no answer arrived (`network_error`, `timeout`, `connection_lost`,
 `closed`). The API's codes (`validation_failed`, `unauthorized`, `not_found`, `account_not_connected`,
-`idempotency_key_reused`, `market_closed`, `busy`, `snapshot_pending`, ...) are listed at
+`idempotency_key_reused`, `market_closed`, `busy`, `snapshot_pending`, `risk_limit_breached`, ...) are listed at
 <https://zetaapi.cloud/docs/errors>, with what to do about each in <https://zetaapi.cloud/llms.txt>. SDK-side codes:
 `invalid_idempotency_key`, `validation_failed` (bad ticket), `auth_failed`, `account_stopped`,
 `handler_error`, `websocket_unavailable`.
