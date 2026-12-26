@@ -1,4 +1,4 @@
-<p><a href="https://zetaapi.cloud/"><img src="https://zetaapi.cloud/brand/zeta-logo-blue-96.png" width="48" height="48" alt="Zeta API logo"></a></p>
+<p><a href="https://zetaapi.cloud/"><img src="https://zetaapi.cloud/brand/zeta-logo-white-96.png" width="48" height="48" alt="Zeta API logo"></a></p>
 
 # zetaapi
 
