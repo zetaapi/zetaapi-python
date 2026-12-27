@@ -80,6 +80,15 @@ def test_a_market_order_with_a_trigger_price_is_a_stop_order() -> None:
     assert order["status"] == "open" and order["type"] == "market" and order["triggerPrice"] == 1.2
 
 
+def test_a_limit_order_with_a_trigger_price_is_refused_not_placed_as_a_plain_limit() -> None:
+    import ccxt
+
+    fake = make([SYMBOLS])
+    with pytest.raises(ccxt.NotSupported):
+        ex.create_order("EUR/USD:USD", "limit", "buy", 0.01, 1.1, {"triggerPrice": 1.2})
+    assert len(fake.calls) == 1  # only the symbol list, no order was sent
+
+
 def test_pending_orders_and_cancel() -> None:
     pending = {"ticket": 77, "symbol": "EURUSD", "type": "sell_limit", "volume": 0.02, "price": 1.2, "sl": None, "tp": 1.1,
                "createdAt": "2026-12-27T00:36:11.000Z", "expiration": None}

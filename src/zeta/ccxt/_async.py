@@ -16,6 +16,7 @@ from ccxt.base.errors import RateLimitExceeded
 from ccxt.base.errors import ExchangeNotAvailable
 from ccxt.base.errors import RequestTimeout
 from ccxt.base.errors import ArgumentsRequired
+from ccxt.base.errors import NotSupported
 from ccxt.base.errors import ExchangeError
 from ccxt.base.decimal_to_precision import TICK_SIZE
 
@@ -587,7 +588,7 @@ class zeta(Exchange, ImplicitAPI):
             if until is None:
                 # the first candles from since, the API returns the latest ones of a range
                 duration = self.parse_timeframe(timeframe) * 1000
-                until = (since + (count * duration)) - 1
+                until = ((since + (count * duration))) - 1
         if until is not None:
             request['to'] = self.iso8601(until)
         response = await self.privateGetV1AccountsIdCandles(self.extend(request, query))
@@ -680,6 +681,8 @@ class zeta(Exchange, ImplicitAPI):
             request['type'] = 'stop'
             request['price'] = self.parse_to_numeric(self.price_to_precision(market['symbol'], triggerPrice))
         elif type == 'limit':
+            if triggerPrice is not None:
+                raise NotSupported(self.id + ' createOrder() does not support stop-limit orders, use a market order with a triggerPrice for a stop order')
             if price is None:
                 raise ArgumentsRequired(self.id + ' createOrder() requires a price argument for a limit order')
             request['price'] = self.parse_to_numeric(self.price_to_precision(market['symbol'], price))
@@ -1223,7 +1226,8 @@ class zeta(Exchange, ImplicitAPI):
         if foundLength > 1:
             raise ArgumentsRequired(self.id + ' fetchPosition() found ' + str(foundLength) + ' positions on ' + symbol + ', set params["ticket"] or use fetchPositions()')
         if foundLength == 1:
-            return found[0]
+            onlyPosition = self.safe_dict(found, 0)
+            return onlyPosition
         market = self.market(symbol)
         return self.safe_position({
             'info': {},
@@ -1364,7 +1368,8 @@ class zeta(Exchange, ImplicitAPI):
 
     def sign(self, path: str, api: list[str] = ['public'], method: str = 'GET', params: dict = {}) -> dict:
         access = api[0]
-        url = self.urls['api'][access] + '/' + self.implode_params(path, params)
+        baseUrl = self.urls['api'][access]
+        url = baseUrl + '/' + self.implode_params(path, params)
         idempotencyKey = self.safe_string(params, 'idempotencyKey')
         query = self.omit(params, (self.extract_params(path) + ['idempotencyKey']))
         headersValue = {}
@@ -1378,7 +1383,10 @@ class zeta(Exchange, ImplicitAPI):
             if len(query) > 0:
                 url += '?' + self.urlencode(query)
         else:
-            bodyJson = self.json(query)
+            # an empty object, not an empty list (php encodes an empty array as [])
+            bodyJson = '{}'
+            if len(query) > 0:
+                bodyJson = self.json(query)
             headersValue['Content-Type'] = 'application/json'
         return {
             'url': url,
