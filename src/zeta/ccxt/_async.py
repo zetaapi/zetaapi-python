@@ -698,27 +698,40 @@ class zeta(Exchange, ImplicitAPI):
         #
         data = self.safe_list(response, 'data', [])
         # a market that was closed in that range (a weekend, a night) answers fewer candles than
-        # exist after since: look further ahead, and narrow again when a wider range is cut off
+        # exist after since: look further ahead
         dataLength = len(data)
-        multiplier = 8
-        widest = 1
+        multiplier = 4
+        shortest = 21600000  # six hours, then three days, twelve days, forty-eight days
         tries = 0
-        while (dataLength < count) and (rangeEnd < cap) and (tries < 6):
+        while (dataLength < count) and (rangeEnd < cap) and (tries < 4):
             tries = tries + 1
-            widerEnd = min(cap, ((since + (span * multiplier))) - 1)
-            request['to'] = self.iso8601(widerEnd)
-            request['limit'] = 1000
-            wider = await self.privateGetV1AccountsIdCandles(self.extend(request, query))
-            if self.safe_bool(wider, 'truncated', False):
-                multiplier = multiplier / 2
-                if multiplier <= widest:
-                    break
-            else:
-                data = self.safe_list(wider, 'data', [])
-                dataLength = len(data)
-                rangeEnd = widerEnd
-                widest = multiplier
-                multiplier = multiplier * 8
+            width = max(span * multiplier, shortest)
+            widerEnd = min(cap, ((since + width)) - 1)
+            # a wider range answers its latest 1000 candles: page back to since
+            collected = []
+            pageEnd = widerEnd
+            complete = False
+            pages = 0
+            while not complete and (pages < 5):
+                pages = pages + 1
+                request['to'] = self.iso8601(pageEnd)
+                request['limit'] = 1000
+                wider = await self.privateGetV1AccountsIdCandles(self.extend(request, query))
+                rows = self.safe_list(wider, 'data', [])
+                collected = (rows + collected)
+                earliest = self.parse8601(self.safe_string(self.safe_dict(rows, 0, {}), 'time'))
+                if not self.safe_bool(wider, 'truncated', False) or (earliest is None):
+                    complete = True
+                else:
+                    pageEnd = ((earliest + (-1)))
+            if not complete:
+                # more candles than five pages hold: the first answer stands
+                break
+            data = collected
+            dataLength = len(data)
+            rangeEnd = widerEnd
+            multiplier = multiplier * 4
+            shortest = shortest * (12 if (tries == 1) else 4)
         return self.parse_ohlcvs(data, market, timeframe, since, limit)
 
     def parse_ohlcv(self, ohlcv: dict, market: Market = None) -> list:
@@ -1025,23 +1038,21 @@ class zeta(Exchange, ImplicitAPI):
         if since is None:
             since = self.milliseconds() - 7689600000  # 89 days
         trades = await self.fetch_my_trades(symbol, since, None, self.omit(params, 'since'))
-        matching = []
         hasEntry = False
         for i in range(0, len(trades)):
             trade = trades[i]
-            if self.safe_string(trade, 'order') == id:
-                matching.append(trade)
-                info = self.safe_dict(trade, 'info', {})
-                if self.safe_string(info, 'entry') == 'in':
-                    hasEntry = True
+            info = self.safe_dict(trade, 'info', {})
+            if (self.safe_string(trade, 'order') == id) and (self.safe_string(info, 'entry') == 'in'):
+                hasEntry = True
         # on MetaTrader 4 the opening and the closing row of a trade carry the same ticket,
         # the order is the opening one
         orderTrades = []
         deals = []
-        for i in range(0, len(matching)):
-            trade = matching[i]
+        for i in range(0, len(trades)):
+            trade = trades[i]
             info = self.safe_dict(trade, 'info', {})
-            if not hasEntry or (self.safe_string(info, 'entry') == 'in'):
+            isEntry = (self.safe_string(info, 'entry') == 'in')
+            if (self.safe_string(trade, 'order') == id) and (not hasEntry or isEntry):
                 orderTrades.append(trade)
                 deals.append(info)
         orderTradesLength = len(orderTrades)
