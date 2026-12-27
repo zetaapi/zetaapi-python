@@ -40,6 +40,7 @@ dev = ["websockets>=14", "pytest>=8", "pytest-asyncio>=0.23", "mypy>=1.8", "ccxt
 Homepage = "https://zetaapi.cloud"
 Documentation = "https://zetaapi.cloud/docs"
 Changelog = "https://zetaapi.cloud/docs/changelog"
+Repository = "https://github.com/zetaapi/zetaapi-python"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/zeta"]
