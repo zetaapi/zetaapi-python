@@ -252,6 +252,47 @@ async with AsyncZeta(api_key="zk_...") as zeta, zeta.ws() as ws:
 - Options: `url`, `reconnect=True`, `max_reconnect_delay=30`, `request_timeout=60`, `ping_interval=20`.
 - `zeta.ws()` also exists on the sync `Zeta`, but the socket is asyncio: use it inside an event loop.
 
+## CCXT interface (`pip install "zetaapi[ccxt]"`)
+
+Code written for [CCXT](https://github.com/ccxt/ccxt) runs on MetaTrader 4 and 5 accounts: the
+package carries a CCXT exchange class named `zeta`, with the unified calls CCXT users know.
+
+```python
+from zeta.ccxt import zeta            # asyncio: from zeta.ccxt.async_support import zeta
+
+exchange = zeta({"apiKey": "zk_...", "uid": "<Zeta account id>"})   # one account on the key: uid is optional
+exchange.load_markets()
+exchange.fetch_ticker("EUR/USD:USD")                    # bid and ask
+exchange.fetch_ohlcv("XAU/USD:USD", "1h", limit=100)
+exchange.fetch_balance()
+order = exchange.create_order("EUR/USD:USD", "market", "buy", 0.01,
+                              params={"stopLoss": {"triggerPrice": 1.05}, "takeProfit": {"triggerPrice": 1.12}})
+exchange.fetch_positions()
+exchange.close_position("EUR/USD:USD")
+```
+
+- **Symbols.** Every MetaTrader instrument is a margin contract without expiry, so markets are CCXT
+  `swap` markets: `EUR/USD:USD`, `XAU/USD:USD`, `US30/USD:USD`. The plain MetaTrader name (`EURUSD`)
+  is the market id and works wherever a symbol does.
+- **Amounts are lots.** `contractSize` is the size of one lot (100000 for EURUSD).
+- **Covered:** `fetch_markets`, `fetch_ticker(s)`, `fetch_bids_asks`, `fetch_ohlcv`, `fetch_balance`,
+  `fetch_leverage`, `create_order` (market, limit, and stop with `triggerPrice`), `edit_order`,
+  `cancel_order`, `cancel_all_orders`, `fetch_open_orders`, `fetch_order`, `fetch_my_trades`,
+  `fetch_positions`, `fetch_position`, `close_position`, `close_all_positions`, `fetch_accounts`.
+  MetaTrader has no order book, no public trade list and no last-trade price, so those are not there
+  (`exchange.has` says so) and a ticker carries `bid` and `ask`.
+- **Errors** are CCXT errors (`InsufficientFunds`, `InvalidOrder`, `MarketClosed`, `BadSymbol`, ...).
+- **Orders are safe to retry:** each one carries an idempotency key; pass your own as
+  `params["idempotencyKey"]` and send an interrupted order again with the same key.
+- **Not in CCXT, added here:** `add_account(login, password, server, platform="mt5")`,
+  `wait_until_connected()`, `set_position_stops(ticket, stop_loss, take_profit)`. Every endpoint is
+  also there the CCXT way (`exchange.privateGetV1AccountsIdStats({"id": account_id})`).
+- **Bots that find an exchange by name:** call `zeta.ccxt.register()` once and `ccxt.zeta`,
+  `ccxt.async_support.zeta` and `"zeta" in ccxt.exchanges` all work.
+
+The exchange code is the same file offered to CCXT itself, converted by CCXT's own tools
+(`sdk/scripts/sync-ccxt.py`); it needs Python 3.10 or newer, as CCXT does.
+
 ## Examples
 
 - [`examples/quickstart.py`](examples/quickstart.py): add an account, buy, stream, close, delete.

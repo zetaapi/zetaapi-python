@@ -4,13 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "zetaapi"
-version = "0.1.6"
+version = "0.1.7"
 description = "Official Python client for the Zeta API: cloud MetaTrader 4/5 over REST, SSE and WebSocket."
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Alle-AI", email = "support@zetaapi.cloud" }]
 requires-python = ">=3.9"
-keywords = ["metatrader", "mt5", "mt4", "trading", "forex", "api", "sdk", "zeta"]
+keywords = ["metatrader", "mt5", "mt4", "trading", "forex", "api", "sdk", "zeta", "ccxt"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
@@ -33,11 +33,11 @@ dependencies = [
 
 [project.optional-dependencies]
 ws = ["websockets>=14"]
-dev = ["websockets>=14", "pytest>=8", "pytest-asyncio>=0.23", "mypy>=1.8"]
+ccxt = ["ccxt>=4.5.99; python_version >= '3.10'"]
+dev = ["websockets>=14", "pytest>=8", "pytest-asyncio>=0.23", "mypy>=1.8", "ccxt>=4.5.99; python_version >= '3.10'"]
 
 [project.urls]
 Homepage = "https://zetaapi.cloud"
-Repository = "https://github.com/zetaapi/zetaapi-python"
 Documentation = "https://zetaapi.cloud/docs"
 Changelog = "https://zetaapi.cloud/docs/changelog"
 
@@ -56,3 +56,7 @@ asyncio_default_fixture_loop_scope = "function"
 python_version = "3.10"
 strict = true
 files = ["src/zeta"]
+
+[[tool.mypy.overrides]]
+module = ["ccxt", "ccxt.*"]
+ignore_missing_imports = true

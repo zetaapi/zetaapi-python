@@ -16,7 +16,7 @@ import httpx
 from ._errors import ZetaError, error_from_response
 from ._sse import Event
 
-__version__ = "0.1.6"
+__version__ = "0.1.7"
 DEFAULT_BASE_URL = "https://zetaapi.cloud"
 USER_AGENT = f"zeta-sdk-python/{__version__}"
 
