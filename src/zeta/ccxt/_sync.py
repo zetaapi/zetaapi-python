@@ -700,10 +700,10 @@ class zeta(Exchange, ImplicitAPI):
         # a market that was closed in that range (a weekend, a night) answers fewer candles than
         # exist after since: look further ahead
         dataLength = len(data)
-        multiplier = 4
+        multiplier = 2
         shortest = 21600000  # six hours, then three days, twelve days, forty-eight days
         tries = 0
-        while (dataLength < count) and (rangeEnd < cap) and (tries < 4):
+        while (dataLength < count) and (rangeEnd < cap) and (tries < 6):
             tries = tries + 1
             width = max(span * multiplier, shortest)
             widerEnd = min(cap, ((since + width)) - 1)
@@ -712,7 +712,7 @@ class zeta(Exchange, ImplicitAPI):
             pageEnd = widerEnd
             complete = False
             pages = 0
-            while not complete and (pages < 5):
+            while not complete and (pages < 8):
                 pages = pages + 1
                 request['to'] = self.iso8601(pageEnd)
                 request['limit'] = 1000
@@ -725,14 +725,14 @@ class zeta(Exchange, ImplicitAPI):
                 else:
                     pageEnd = ((earliest + (-1)))
             if not complete:
-                # more candles than five pages hold: the first answer stands
+                # more candles than eight pages hold: the answer so far stands
                 break
             data = collected
             dataLength = len(data)
             rangeEnd = widerEnd
-            multiplier = multiplier * 4
+            multiplier = multiplier * 2
             shortest = shortest * (12 if (tries == 1) else 4)
-        return self.parse_ohlcvs(data, market, timeframe, since, limit)
+        return self.parse_ohlcvs(data, market, timeframe, since, count)
 
     def parse_ohlcv(self, ohlcv: dict, market: Market = None) -> list:
         # brokers report traded volume for exchange instruments only, the tick count otherwise
