@@ -144,6 +144,61 @@ def test_one_account_is_picked_by_itself_and_several_need_a_choice() -> None:
         ex.load_markets()
 
 
+def _row(symbol: str, broker: str, base: str, profit: str, tradable: bool = True, size: float = 100000) -> Dict[str, Any]:
+    return {"symbol": symbol, "brokerSymbol": broker, "digits": 5, "point": 0.00001, "contractSize": size, "volumeMin": 0.01,
+            "volumeMax": 100, "volumeStep": 0.01, "tradable": tradable, "currencyBase": base, "currencyProfit": profit}
+
+
+def test_one_market_per_instrument_when_a_broker_lists_it_several_times() -> None:
+    make([{"data": [_row("EURUSD", "EURUSD", "EUR", "USD", tradable=False, size=1000), _row("EURUSD", "EURUSDm", "EUR", "USD"),
+                    _row("GBPUSD", "GBPUSDm", "GBP", "USD"), _row("DOGEUSD", "DOGEUSDm", "USD", "USD")]}])
+    markets = ex.load_markets()
+    assert markets["EUR/USD:USD"]["info"]["brokerSymbol"] == "EURUSDm" and markets["EUR/USD:USD"]["contractSize"] == 100000
+    assert all(len(found) == 1 for found in ex.markets_by_id.values())
+    assert "DOGE/USD:USD" in markets  # a pair the broker describes without its base currency
+
+
+def _deal(i: int, **over: Any) -> Dict[str, Any]:
+    return {"ticket": 1000 + i, "order": 5000 + i, "symbol": "EURUSD", "type": "buy", "entry": "in", "volume": 0.01, "price": 1.1,
+            "commission": -0.07, "fee": 0, "time": f"2026-12-26T00:{i // 60:02d}:{i % 60:02d}.000Z", **over}
+
+
+def test_trades_from_since_are_the_first_ones_and_page_back() -> None:
+    newest = [_deal(i) for i in range(1000, 2000)]
+    older = [_deal(i) for i in range(0, 1000)]
+    fake = make([SYMBOLS, {"data": newest, "truncated": True}, {"data": older, "truncated": False}])
+    trades = ex.fetch_my_trades("EUR/USD:USD", 1798243200000, 100)
+    assert [trades[0]["id"], trades[-1]["id"], len(trades)] == ["1000", "1099", 100] and len(fake.calls) == 3
+    assert trades[0]["fee"]["cost"] == 0.07
+
+
+def test_fetch_order_on_mt4_counts_the_opening_row_only() -> None:
+    rows = [_deal(1, order=777), _deal(2, order=777, type="sell", entry="out", price=1.2)]
+    make([SYMBOLS, {"data": []}, {"data": rows, "truncated": False}])
+    order = ex.fetch_order("777", "EUR/USD:USD")
+    assert order["filled"] == 0.01 and order["average"] == 1.1 and order["side"] == "buy"
+
+
+def test_statuses_say_what_happened() -> None:
+    make([SYMBOLS])
+    ex.load_markets()
+    base = {"id": "u-1", "symbol": "EURUSD", "volume": 0.01}
+    assert ex.parse_order({**base, "action": "modify_order", "status": "done"})["status"] == "open"
+    assert ex.parse_order({**base, "action": "cancel", "status": "done"})["status"] == "canceled"
+    assert ex.parse_order({**base, "action": "place", "status": "unknown"})["status"] == "open"
+    assert ex.parse_order({**base, "action": "place", "status": "partially_filled"})["status"] == "closed"
+
+
+def test_close_all_gives_every_close_its_own_key() -> None:
+    position = {"symbol": "EURUSD", "volume": 0.01, "openPrice": 1.1, "currentPrice": 1.1, "profit": 0}
+    closed = {"action": "close", "status": "filled", "symbol": "EURUSD", "volume": 0.01, "fillPrice": 1.1, "filledVolume": 0.01}
+    fake = make([SYMBOLS, {"data": [{**position, "ticket": 1, "side": "buy"}, {**position, "ticket": 2, "side": "sell"}]},
+                 {**closed, "id": "c-1", "position": 1}, {**closed, "id": "c-2", "position": 2}])
+    ex.close_all_positions({"idempotencyKey": "abc12345"})
+    keys = [call["headers"]["Idempotency-Key"] for call in fake.calls[2:]]
+    assert len(set(keys)) == 2 and "abc12345" not in keys
+
+
 def test_register_puts_zeta_into_ccxt() -> None:
     register()
     assert "zeta" in ccxt.exchanges and getattr(ccxt, "zeta") is zeta

@@ -372,20 +372,95 @@ class zeta(Exchange, ImplicitAPI):
         #     }
         #
         data = self.safe_list(response, 'data', [])
-        return self.parse_markets(data)
+        # a broker can list one instrument several times (EURUSD, EURUSDm, EURUSD.pro) and Zeta names
+        # them all EURUSD; it trades the tradable one with the usual suffix of the account, so that
+        # row is the market
+        suffixCounts = {}
+        for i in range(0, len(data)):
+            row = data[i]
+            if self.safe_bool(row, 'tradable', False):
+                suffix = self.symbol_suffix(row)
+                suffixCounts[suffix] = (self.safe_integer(suffixCounts, suffix, 0) + 1)
+        preferredSuffix = ''
+        preferredCount = 0
+        suffixes = list(suffixCounts.keys())
+        for i in range(0, len(suffixes)):
+            suffixCount = self.safe_integer(suffixCounts, suffixes[i], 0)
+            if suffixCount > preferredCount:
+                preferredCount = suffixCount
+                preferredSuffix = suffixes[i]
+        chosen = {}
+        ids = []
+        for i in range(0, len(data)):
+            row = data[i]
+            rowId = self.safe_string(row, 'symbol')
+            profitCurrency = self.safe_string(row, 'currencyProfit', '')
+            if (rowId is None) or (profitCurrency == ''):
+                continue
+            existing = self.safe_dict(chosen, rowId)
+            if existing is None:
+                chosen[rowId] = row
+                ids.append(rowId)
+            elif self.symbol_rank(row, preferredSuffix) < self.symbol_rank(existing, preferredSuffix):
+                chosen[rowId] = row
+        result = []
+        seen = {}
+        for i in range(0, len(ids)):
+            row = chosen[ids[i]]
+            parsed = self.parse_market_named(row, False)
+            if self.safe_bool(seen, parsed['symbol'], False):
+                # two instruments would share a unified symbol, the later one keeps its MetaTrader name
+                parsed = self.parse_market_named(row, True)
+            if self.safe_bool(seen, parsed['symbol'], False):
+                # and when that name is taken too, the name the broker gives it
+                parsed = self.parse_market_named(row, True, self.safe_string(row, 'brokerSymbol'))
+            if self.safe_bool(seen, parsed['symbol'], False):
+                continue
+            seen[parsed['symbol']] = True
+            result.append(parsed)
+        return result
+
+    def symbol_suffix(self, row: dict) -> str:
+        name = self.safe_string(row, 'symbol', '')
+        brokerName = self.safe_string(row, 'brokerSymbol', name)
+        nameLength = len(name)
+        if brokerName[0:nameLength] == name:
+            return brokerName[nameLength:]
+        return ''
+
+    def symbol_rank(self, row: dict, preferredSuffix: str) -> float:
+        brokerName = self.safe_string(row, 'brokerSymbol', '')
+        rank = len(brokerName)
+        if not self.safe_bool(row, 'tradable', False):
+            rank = (rank + 10000)
+        if self.symbol_suffix(row) != preferredSuffix:
+            rank = (rank + 1000)
+        return rank
 
     def parse_market(self, market: dict) -> Market:
+        return self.parse_market_named(market, False)
+
+    def parse_market_named(self, market: dict, plainName: bool = False, baseName: Str = None) -> Market:
         id = self.safe_string(market, 'symbol')
-        baseId = self.safe_string(market, 'currencyBase')
-        quoteId = self.safe_string(market, 'currencyProfit')
-        # EURUSD is the pair EUR/USD, an index or a share (US30, AAPL) is named by the instrument
+        baseId = self.safe_string(market, 'currencyBase', '')
+        quoteId = self.safe_string(market, 'currencyProfit', '')
+        # EURUSD is the pair EUR/USD and DOGEUSD the pair DOGE/USD, an index or a share (US30, AAPL)
+        # is named by the instrument
         base = id
         marketBaseId = id
-        if (baseId is not None) and (quoteId is not None):
+        if baseName is not None:
+            base = baseName
+        if not plainName:
+            upperId = id.upper()
+            upperQuote = quoteId.upper()
             pair = baseId + quoteId
-            if id.upper() == pair.upper():
+            cut = len(id) - len(quoteId)
+            if (baseId != '') and (upperId == pair.upper()):
                 base = self.safe_currency_code(baseId)
                 marketBaseId = baseId
+            elif (cut >= 2) and (upperQuote != '') and (upperId[cut:] == upperQuote):
+                marketBaseId = id[0:cut]
+                base = self.safe_currency_code(marketBaseId)
         quote = self.safe_currency_code(quoteId)
         return self.safe_market_structure({
             'id': id,
@@ -583,14 +658,23 @@ class zeta(Exchange, ImplicitAPI):
         if limit is not None:
             count = min(limit, 1000)
             request['limit'] = count
-        if since is not None:
-            request['from'] = self.iso8601(since)
-            if until is None:
-                # the first candles from since, the API returns the latest ones of a range
-                duration = self.parse_timeframe(timeframe) * 1000
-                until = ((since + (count * duration))) - 1
+        if since is None:
+            if until is not None:
+                request['to'] = self.iso8601(until)
+            latest = self.privateGetV1AccountsIdCandles(self.extend(request, query))
+            latestData = self.safe_list(latest, 'data', [])
+            return self.parse_ohlcvs(latestData, market, timeframe, since, limit)
+        # the API answers the latest candles of a range, so the first candles from since are asked
+        # for as a range of that many candles
+        duration = self.parse_timeframe(timeframe) * 1000
+        span = count * duration
+        cap = self.milliseconds()
         if until is not None:
-            request['to'] = self.iso8601(until)
+            cap = until
+        rangeEnd = min(cap, ((since + span)) - 1)
+        request['from'] = self.iso8601(since)
+        request['to'] = self.iso8601(rangeEnd)
+        request['limit'] = count
         response = self.privateGetV1AccountsIdCandles(self.extend(request, query))
         #
         #     {
@@ -613,6 +697,28 @@ class zeta(Exchange, ImplicitAPI):
         #     }
         #
         data = self.safe_list(response, 'data', [])
+        # a market that was closed in that range (a weekend, a night) answers fewer candles than
+        # exist after since: look further ahead, and narrow again when a wider range is cut off
+        dataLength = len(data)
+        multiplier = 8
+        widest = 1
+        tries = 0
+        while (dataLength < count) and (rangeEnd < cap) and (tries < 6):
+            tries = tries + 1
+            widerEnd = min(cap, ((since + (span * multiplier))) - 1)
+            request['to'] = self.iso8601(widerEnd)
+            request['limit'] = 1000
+            wider = self.privateGetV1AccountsIdCandles(self.extend(request, query))
+            if self.safe_bool(wider, 'truncated', False):
+                multiplier = multiplier / 2
+                if multiplier <= widest:
+                    break
+            else:
+                data = self.safe_list(wider, 'data', [])
+                dataLength = len(data)
+                rangeEnd = widerEnd
+                widest = multiplier
+                multiplier = multiplier * 8
         return self.parse_ohlcvs(data, market, timeframe, since, limit)
 
     def parse_ohlcv(self, ohlcv: dict, market: Market = None) -> list:
@@ -647,9 +753,9 @@ class zeta(Exchange, ImplicitAPI):
         :param str [params.clientOrderId]: your own label, kept by Zeta and returned with the order
         :param str [params.comment]: the MetaTrader order comment, at most 31 characters
         :param int [params.deviation]: the largest slippage of a market order in points
-        :param str [params.idempotencyKey]: send an interrupted order again with the same key and it never trades twice
+        :param str [params.idempotencyKey]: 8 characters or more; after a timeout send the order again with the same key and it never trades twice. Without it every call gets a new key, so set it when you retry yourself
         :param str [params.accountId]: the Zeta account id
-        :returns dict: an `order structure <https://docs.ccxt.com/#/?id=order-structure>`
+        :returns dict: an `order structure <https://docs.ccxt.com/#/?id=order-structure>`; status 'open' with the Zeta id as id means the broker has not answered yet, fetchOrder (id) tells
         """
         if self.markets is None:
             self.load_markets()
@@ -768,7 +874,12 @@ class zeta(Exchange, ImplicitAPI):
             takeProfitPrice = self.safe_number_2(takeProfit, 'triggerPrice', 'price')
             request['tp'] = self.parse_to_numeric(self.price_to_precision(market['symbol'], takeProfitPrice))
         response = self.privatePatchV1AccountsIdOrdersTicket(self.extend(request, query))
-        return self.parse_order(response, market)
+        # the answer is the record of the change, the order itself is still pending
+        order = self.parse_order(self.extend({
+            'order': id,
+        }, response), market)
+        order['status'] = 'open'
+        return order
 
     def cancel_order(self, id: str, symbol: Str = None, params: dict = {}) -> Order:
         """
@@ -886,6 +997,7 @@ class zeta(Exchange, ImplicitAPI):
         :param str id: the order id
         :param str [symbol]: unified symbol of the market the order was made in
         :param dict [params]: extra parameters specific to the exchange API endpoint
+        :param int [params.since]: how far back to look for a filled order, 89 days by default
         :param str [params.accountId]: the Zeta account id
         :returns dict: An `order structure <https://docs.ccxt.com/#/?id=order-structure>`
         """
@@ -908,14 +1020,30 @@ class zeta(Exchange, ImplicitAPI):
             openOrder = openOrders[i]
             if self.safe_string(openOrder, 'id') == id:
                 return openOrder
-        trades = self.fetch_my_trades(symbol, None, None, params)
-        orderTrades = []
-        deals = []
+        # the deals of the last 90 days, the longest range of one request
+        since = self.safe_integer(params, 'since')
+        if since is None:
+            since = self.milliseconds() - 7689600000  # 89 days
+        trades = self.fetch_my_trades(symbol, since, None, self.omit(params, 'since'))
+        matching = []
+        hasEntry = False
         for i in range(0, len(trades)):
             trade = trades[i]
             if self.safe_string(trade, 'order') == id:
+                matching.append(trade)
+                info = self.safe_dict(trade, 'info', {})
+                if self.safe_string(info, 'entry') == 'in':
+                    hasEntry = True
+        # on MetaTrader 4 the opening and the closing row of a trade carry the same ticket,
+        # the order is the opening one
+        orderTrades = []
+        deals = []
+        for i in range(0, len(matching)):
+            trade = matching[i]
+            info = self.safe_dict(trade, 'info', {})
+            if not hasEntry or (self.safe_string(info, 'entry') == 'in'):
                 orderTrades.append(trade)
-                deals.append(self.safe_dict(trade, 'info'))
+                deals.append(info)
         orderTradesLength = len(orderTrades)
         if orderTradesLength == 0:
             raise OrderNotFound(self.id + ' fetchOrder() found no order ' + id)
@@ -932,12 +1060,22 @@ class zeta(Exchange, ImplicitAPI):
             'trades': orderTrades,
         }, self.market(firstSymbol))
 
-    def parse_order_status(self, status: Str) -> Str:
-        # 'unknown' and 'sent' mean the broker has not answered yet, fetchOrder finds out
+    def parse_order_status(self, status: Str, action: Str = None) -> Str:
+        if (status == 'done') and (action is not None):
+            # 'done' is the outcome of a change or of a cancel, not of a fill
+            if action.find('cancel') >= 0:
+                return 'canceled'
+            if action.find('modify') >= 0:
+                return 'open'
+        # 'pending', 'sent' and 'unknown' mean the broker has not answered yet: the order may exist,
+        # fetchOrder with the same id finds out. A partial fill of a market order leaves no resting rest.
         statuses = {
             'filled': 'closed',
-            'partially_filled': 'open',
+            'partially_filled': 'closed',
             'placed': 'open',
+            'pending': 'open',
+            'sent': 'open',
+            'unknown': 'open',
             'done': 'closed',
             'rejected': 'rejected',
             'cancelled': 'canceled',
@@ -1008,12 +1146,14 @@ class zeta(Exchange, ImplicitAPI):
             id = ticket
             filled = '0'
             timeInForce = 'GTC'
+            if self.safe_string(order, 'expiration') is not None:
+                timeInForce = 'GTD'
         else:
             if rawType == 'stop':
                 type = 'market'
                 triggerPrice = price
                 price = None
-            status = self.parse_order_status(self.safe_string(order, 'status'))
+            status = self.parse_order_status(self.safe_string(order, 'status'), self.safe_string(order, 'action'))
             # the MetaTrader ticket when there is one, the number open orders and trades carry
             id = self.safe_string_n(order, ['order', 'position', 'id'])
             filled = self.safe_string(order, 'filledVolume')
@@ -1055,7 +1195,7 @@ class zeta(Exchange, ImplicitAPI):
         https://zetaapi.cloud/docs/api#account-data
 
         :param str [symbol]: unified market symbol
-        :param int [since]: the earliest time in ms to fetch trades for
+        :param int [since]: the earliest time in ms to fetch trades for, the last 7 days without it; 90 days from since at most
         :param int [limit]: the maximum number of trade structures to retrieve, 1000 at most
         :param dict [params]: extra parameters specific to the exchange API endpoint
         :param int [params.until]: the latest time in ms to fetch trades for
@@ -1070,15 +1210,21 @@ class zeta(Exchange, ImplicitAPI):
         accountId = self.get_account_id(params)
         until = self.safe_integer(params, 'until')
         query = self.omit(params, ['accountId', 'until'])
+        # the API cuts a range to its newest rows before any filter, so the most rows are asked for
+        # and symbol, since and limit are applied here
         request = {
             'id': accountId,
+            'limit': 1000,
         }
+        rangeEnd = until
         if since is not None:
             request['from'] = self.iso8601(since)
-        if until is not None:
-            request['to'] = self.iso8601(until)
-        if limit is not None:
-            request['limit'] = min(limit, 1000)
+            # one request covers 90 days at most
+            longestEnd = ((since + 7776000000)) - 60000
+            if (rangeEnd is None) and (longestEnd < self.milliseconds()):
+                rangeEnd = longestEnd
+        if rangeEnd is not None:
+            request['to'] = self.iso8601(rangeEnd)
         response = self.privateGetV1AccountsIdHistoryDeals(self.extend(request, query))
         #
         #     {
@@ -1109,6 +1255,19 @@ class zeta(Exchange, ImplicitAPI):
         #     }
         #
         data = self.safe_list(response, 'data', [])
+        # a range with more rows answers its newest ones: page back to since
+        truncated = self.safe_bool(response, 'truncated', False)
+        pages = 0
+        while truncated and (since is not None) and (pages < 20):
+            pages = pages + 1
+            earliest = self.parse8601(self.safe_string(self.safe_dict(data, 0, {}), 'time'))
+            if earliest is None:
+                break
+            request['to'] = self.iso8601(((earliest + (-1))))
+            older = self.privateGetV1AccountsIdHistoryDeals(self.extend(request, query))
+            olderData = self.safe_list(older, 'data', [])
+            data = (olderData + data)
+            truncated = self.safe_bool(older, 'truncated', False)
         deals = []
         for i in range(0, len(data)):
             dealType = self.safe_string(data[i], 'type')
@@ -1121,11 +1280,20 @@ class zeta(Exchange, ImplicitAPI):
         marketResolved = self.safe_market(marketId, market)
         timestamp = self.parse8601(self.safe_string(trade, 'time'))
         # the commission and the fee of a deal are in the account currency
+        # MetaTrader books a charge as a negative number, a fee cost is positive and a rebate negative
         commission = self.safe_number(trade, 'commission', 0)
         fee = self.safe_number(trade, 'fee', 0)
+        charged = ((commission if isinstance(commission, (int, float)) else 0) + (fee if isinstance(fee, (int, float)) else 0))
+        feeCost = 0
+        if charged != 0:
+            feeCost = 0 - charged
+        # on MetaTrader 4 the closing row of a trade carries the ticket of the opening one
+        id = self.safe_string(trade, 'ticket')
+        if (id is not None) and (self.safe_string(trade, 'entry') == 'out') and (id == self.safe_string(trade, 'positionId')):
+            id = id + '-out'
         return self.safe_trade({
             'info': trade,
-            'id': self.safe_string(trade, 'ticket'),
+            'id': id,
             'order': self.safe_string(trade, 'order'),
             'timestamp': timestamp,
             'datetime': self.iso8601(timestamp),
@@ -1137,7 +1305,7 @@ class zeta(Exchange, ImplicitAPI):
             'amount': self.safe_string(trade, 'volume'),
             'cost': None,
             'fee': {
-                'cost': abs(((commission if isinstance(commission, (int, float)) else 0) + (fee if isinstance(fee, (int, float)) else 0))),
+                'cost': feeCost,
                 'currency': None,
             },
         }, marketResolved)
@@ -1277,7 +1445,7 @@ class zeta(Exchange, ImplicitAPI):
         https://zetaapi.cloud/docs/api#trading
 
         :param str symbol: unified CCXT market symbol
-        :param str [side]: 'long' or 'short', to pick the position of that side
+        :param str [side]: 'long' or 'short' ('buy' or 'sell' mean the same), to pick the position of that side
         :param dict [params]: extra parameters specific to the exchange API endpoint
         :param str [params.ticket]: the position to close when a hedging account holds several on the symbol
         :param float [params.amount]: how many lots to close, the whole position by default
@@ -1294,6 +1462,11 @@ class zeta(Exchange, ImplicitAPI):
         idempotencyKey = self.safe_string(params, 'idempotencyKey', self.uuid())
         query = self.omit(params, ['accountId', 'ticket', 'amount', 'idempotencyKey'])
         positionSide = side
+        if side == 'buy':
+            positionSide = 'long'
+        elif side == 'sell':
+            positionSide = 'short'
+        wantedSide = positionSide
         if ticket is None:
             positions = self.fetch_positions([market['symbol']], {
                 'accountId': accountId,
@@ -1301,7 +1474,7 @@ class zeta(Exchange, ImplicitAPI):
             found = []
             for i in range(0, len(positions)):
                 position = positions[i]
-                if (side is None) or (self.safe_string(position, 'side') == side):
+                if (wantedSide is None) or (self.safe_string(position, 'side') == wantedSide):
                     found.append(position)
             foundLength = len(found)
             if foundLength == 0:
@@ -1310,6 +1483,14 @@ class zeta(Exchange, ImplicitAPI):
                 raise ArgumentsRequired(self.id + ' closePosition() found ' + str(foundLength) + ' positions on ' + symbol + ', set params["ticket"] or use closeAllPositions()')
             ticket = self.safe_string(found[0], 'id')
             positionSide = self.safe_string(found[0], 'side')
+        elif positionSide is None:
+            # the side of the position tells the side of the closing order
+            held = self.fetch_positions([market['symbol']], {
+                'accountId': accountId,
+            })
+            for i in range(0, len(held)):
+                if self.safe_string(held[i], 'id') == ticket:
+                    positionSide = self.safe_string(held[i], 'side')
         request = {
             'id': accountId,
             'ticket': ticket,
@@ -1351,7 +1532,8 @@ class zeta(Exchange, ImplicitAPI):
         :returns dict[]: a list of `order structures <https://docs.ccxt.com/#/?id=order-structure>`
         """
         symbol = self.safe_string(params, 'symbol')
-        query = self.omit(params, 'symbol')
+        # every close is its own order: one idempotency key or one amount cannot serve them all
+        query = self.omit(params, ['symbol', 'idempotencyKey', 'amount'])
         symbols = None
         if symbol is not None:
             symbols = [symbol]
