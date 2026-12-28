@@ -301,6 +301,8 @@ The exchange code is the same file offered to CCXT itself, converted by CCXT's o
 
 ## Guides
 
+- [MT5 Python API](https://zetaapi.cloud/mt5-python-api/): what the library does, next to the MetaTrader5 package
+- [Copy trading API](https://zetaapi.cloud/copy-trading-api/) and [many MT4 and MT5 accounts on one API](https://zetaapi.cloud/multiple-mt5-accounts-api/)
 - [Place, change and close orders](https://zetaapi.cloud/blog/mt5-place-order-python-javascript/)
 - [Trade history with stop loss, take profit and close reason](https://zetaapi.cloud/blog/mt5-trade-history-api/)
 - [Stream prices over WebSocket](https://zetaapi.cloud/blog/mt5-websocket-api/)
