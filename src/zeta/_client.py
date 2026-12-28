@@ -328,12 +328,12 @@ class AccountHandle:
         self, symbol: str, side: str, volume: float, *, type: str = "market", price: Optional[float] = None,
         sl: Optional[float] = None, tp: Optional[float] = None, deviation: Optional[int] = None,
         expiration: Optional[Time] = None, comment: Optional[str] = None, client_ref: Optional[str] = None,
-        idempotency_key: Optional[str] = None,
+        adjust_stops: bool = False, idempotency_key: Optional[str] = None,
     ) -> Order:
         """Places an order. An Idempotency-Key is generated unless given, and reused for every retry.
         Rejections raise ZetaError (``err.order`` has the record). Status "sent" / "unknown" = outcome
         not known yet: poll ``get_order(order["id"])``."""
-        body = b.place_body(symbol, side, volume, type, price, sl, tp, deviation, expiration, comment, client_ref)
+        body = b.place_body(symbol, side, volume, type, price, sl, tp, deviation, expiration, comment, client_ref, adjust_stops)
         return self._trade("POST", "/orders", body, idempotency_key)
 
     def close_position(self, ticket: int, *, volume: Optional[float] = None, comment: Optional[str] = None,
@@ -341,13 +341,14 @@ class AccountHandle:
         return self._trade("POST", f"/positions/{b.ticket_str(ticket)}/close", b.close_body(volume, comment), idempotency_key)
 
     def modify_position(self, ticket: int, *, sl: Optional[float] = UNSET, tp: Optional[float] = UNSET,
-                        idempotency_key: Optional[str] = None) -> Order:
-        """Changes SL / TP: not given = keep, None = remove."""
-        return self._trade("PATCH", f"/positions/{b.ticket_str(ticket)}", b.modify_body(sl=sl, tp=tp), idempotency_key)
+                        adjust_stops: bool = False, idempotency_key: Optional[str] = None) -> Order:
+        """Changes SL / TP: not given = keep, None = remove. ``adjust_stops=True``: a level closer than
+        the broker allows is placed at the closest allowed one instead of being refused."""
+        return self._trade("PATCH", f"/positions/{b.ticket_str(ticket)}", b.modify_body(adjust_stops, sl=sl, tp=tp), idempotency_key)
 
     def modify_order(self, ticket: int, *, price: Optional[float] = UNSET, sl: Optional[float] = UNSET,
-                     tp: Optional[float] = UNSET, expiration: Optional[Time] = UNSET, idempotency_key: Optional[str] = None) -> Order:
-        body = b.modify_body(price=price, sl=sl, tp=tp, expiration=expiration)
+                     tp: Optional[float] = UNSET, expiration: Optional[Time] = UNSET, adjust_stops: bool = False, idempotency_key: Optional[str] = None) -> Order:
+        body = b.modify_body(adjust_stops, price=price, sl=sl, tp=tp, expiration=expiration)
         return self._trade("PATCH", f"/orders/{b.ticket_str(ticket)}", body, idempotency_key)
 
     def cancel_order(self, ticket: int, *, idempotency_key: Optional[str] = None) -> Order:

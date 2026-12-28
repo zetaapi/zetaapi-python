@@ -145,10 +145,10 @@ login/password/server), `account_stopped` (see `err.details["account"]["statusRe
 | `risk()` | `Risk`: the account's risk rules and, per limit, what is used, what remains and the equity level that breaches it |
 | `set_risk(*, daily_loss, max_drawdown, profit_target, starting_balance, day_starts_at, time_zone, action)` | `Risk`. Limits are `{"percent": 5}` (of the starting balance) or `{"amount": 5000}`; `action` is `notify` or `close_all` |
 | `reset_risk()`, `delete_risk()` | `Risk` after ending a breach and measuring afresh; `None` after removing the rules |
-| `place_order(symbol, side, volume, *, type="market", price, sl, tp, deviation, expiration, comment, client_ref, idempotency_key)` | `Order` |
+| `place_order(symbol, side, volume, *, type="market", price, sl, tp, deviation, expiration, comment, client_ref, adjust_stops, idempotency_key)` | `Order` |
 | `close_position(ticket, *, volume, comment, idempotency_key)` | `Order` |
-| `modify_position(ticket, *, sl, tp, idempotency_key)` | `Order` (not given = keep, `None` = remove) |
-| `modify_order(ticket, *, price, sl, tp, expiration, idempotency_key)` | `Order` |
+| `modify_position(ticket, *, sl, tp, adjust_stops, idempotency_key)` | `Order` (not given = keep, `None` = remove). `adjust_stops=True`: a level closer than the broker allows is placed at the closest allowed one |
+| `modify_order(ticket, *, price, sl, tp, expiration, adjust_stops, idempotency_key)` | `Order` |
 | `cancel_order(ticket, *, idempotency_key)` | `Order` |
 | `get_order(order_id)` | `Order` |
 | `wait_for_order(order_id, *, timeout=120, interval=2)` | `Order` once its outcome is known |

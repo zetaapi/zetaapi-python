@@ -259,6 +259,7 @@ class Order(TypedDict):
     clientRef: Optional[str]
     comment: Optional[str]
     magic: Optional[str]
+    stopsAdjusted: bool  # adjust_stops changed sl or tp: sl / tp are the levels in place
     createdAt: str
     updatedAt: str
 

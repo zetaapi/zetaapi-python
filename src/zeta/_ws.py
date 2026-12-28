@@ -170,8 +170,8 @@ class ZetaSocket:
     async def place_order(self, account_id: str, symbol: str, side: str, volume: float, *, type: str = "market",
                           price: Optional[float] = None, sl: Optional[float] = None, tp: Optional[float] = None,
                           deviation: Optional[int] = None, expiration: Optional[Time] = None, comment: Optional[str] = None,
-                          client_ref: Optional[str] = None, idempotency_key: Optional[str] = None) -> Order:
-        body = b.place_body(symbol, side, volume, type, price, sl, tp, deviation, expiration, comment, client_ref)
+                          client_ref: Optional[str] = None, adjust_stops: bool = False, idempotency_key: Optional[str] = None) -> Order:
+        body = b.place_body(symbol, side, volume, type, price, sl, tp, deviation, expiration, comment, client_ref, adjust_stops)
         return await self._trade({"op": "order", "accountId": account_id, **body}, idempotency_key)
 
     async def close_position(self, account_id: str, ticket: int, *, volume: Optional[float] = None,
@@ -180,15 +180,15 @@ class ZetaSocket:
         return await self._trade({"op": "close", "accountId": account_id, "ticket": ticket, **b.close_body(volume, comment)}, idempotency_key)
 
     async def modify_position(self, account_id: str, ticket: int, *, sl: Optional[float] = UNSET, tp: Optional[float] = UNSET,
-                              idempotency_key: Optional[str] = None) -> Order:
+                              adjust_stops: bool = False, idempotency_key: Optional[str] = None) -> Order:
         b.ticket_str(ticket)
-        return await self._trade({"op": "modifyPosition", "accountId": account_id, "ticket": ticket, **b.modify_body(sl=sl, tp=tp)}, idempotency_key)
+        return await self._trade({"op": "modifyPosition", "accountId": account_id, "ticket": ticket, **b.modify_body(adjust_stops, sl=sl, tp=tp)}, idempotency_key)
 
     async def modify_order(self, account_id: str, ticket: int, *, price: Optional[float] = UNSET, sl: Optional[float] = UNSET,
                            tp: Optional[float] = UNSET, expiration: Optional[Time] = UNSET,
-                           idempotency_key: Optional[str] = None) -> Order:
+                           adjust_stops: bool = False, idempotency_key: Optional[str] = None) -> Order:
         b.ticket_str(ticket)
-        body = b.modify_body(price=price, sl=sl, tp=tp, expiration=expiration)
+        body = b.modify_body(adjust_stops, price=price, sl=sl, tp=tp, expiration=expiration)
         return await self._trade({"op": "modifyOrder", "accountId": account_id, "ticket": ticket, **body}, idempotency_key)
 
     async def cancel_order(self, account_id: str, ticket: int, *, idempotency_key: Optional[str] = None) -> Order:

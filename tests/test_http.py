@@ -189,6 +189,18 @@ def test_202_unknown() -> None:
     assert len(s.calls) == 1
 
 
+def test_adjust_stops_is_sent_only_when_asked() -> None:
+    z, s = make([ok(order(status="done", stopsAdjusted=True))] * 4)
+    acc = z.account(ACC)
+    assert acc.modify_position(5, sl=1.1, adjust_stops=True)["stopsAdjusted"] is True
+    acc.modify_order(6, tp=1.3, adjust_stops=True)
+    acc.place_order("EURUSD", "buy", 0.01, sl=1.1, adjust_stops=True)
+    acc.place_order("EURUSD", "buy", 0.01, sl=1.1)
+    assert s.body(0) == {"sl": 1.1, "adjustStops": True}
+    assert s.body(1) == {"tp": 1.3, "adjustStops": True}
+    assert s.body(2)["adjustStops"] is True and "adjustStops" not in s.body(3)
+
+
 def test_modify_unset_vs_none_and_other_calls() -> None:
     z, s = make([ok(order(status="done"))] * 4)
     acc = z.account(ACC)

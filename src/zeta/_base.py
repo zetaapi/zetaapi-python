@@ -16,7 +16,7 @@ import httpx
 from ._errors import ZetaError, error_from_response
 from ._sse import Event
 
-__version__ = "0.1.11"
+__version__ = "0.1.12"
 DEFAULT_BASE_URL = "https://zetaapi.cloud"
 USER_AGENT = f"zeta-sdk-python/{__version__}"
 
@@ -179,10 +179,13 @@ def place_body(
     symbol: str, side: str, volume: float, type: str = "market", price: Optional[float] = None,
     sl: Optional[float] = None, tp: Optional[float] = None, deviation: Optional[int] = None,
     expiration: Optional[Time] = None, comment: Optional[str] = None, client_ref: Optional[str] = None,
+    adjust_stops: bool = False,
 ) -> Dict[str, Any]:
     b: Dict[str, Any] = {"symbol": symbol, "side": side, "type": type, "volume": volume}
     extra = {"price": price, "sl": sl, "tp": tp, "deviation": deviation, "expiration": iso(expiration), "comment": comment, "clientRef": client_ref}
     b.update({k: v for k, v in extra.items() if v is not None})
+    if adjust_stops:
+        b["adjustStops"] = True
     return b
 
 
@@ -190,13 +193,15 @@ def close_body(volume: Optional[float] = None, comment: Optional[str] = None) ->
     return {k: v for k, v in {"volume": volume, "comment": comment}.items() if v is not None}
 
 
-def modify_body(**kw: Any) -> Dict[str, Any]:
+def modify_body(adjust_stops: bool = False, **kw: Any) -> Dict[str, Any]:
     """Keeps None (remove) and drops UNSET (keep); datetimes become ISO strings."""
     out: Dict[str, Any] = {}
     for k, v in kw.items():
         if v is UNSET:
             continue
         out[k] = iso(v) if isinstance(v, (datetime, date)) else v
+    if adjust_stops:
+        out["adjustStops"] = True
     return out
 
 
