@@ -5,7 +5,7 @@ from typing import Any, AsyncIterator, List, Tuple
 
 import httpx
 
-from zeta import AsyncZeta, Event, SseMessage, SseParser, Zeta
+from zeta import AsyncZeta, Deal, Event, LiveCandle, SseMessage, SseParser, Zeta
 
 
 def parse(chunks: List[str]) -> Tuple[List[SseMessage], List[str], SseParser]:
@@ -84,6 +84,68 @@ def test_sync_stream_events_and_reconnect() -> None:
     assert calls[0].headers["accept"] == "text/event-stream"
     assert calls[0].headers["authorization"] == "Bearer zk_x"
     assert errors[0] == ("connection_lost", True)
+
+
+def test_stream_candles_and_deals_sync() -> None:
+    candle = {"symbol": "EURUSD", "brokerSymbol": "EURUSDm", "timeframe": "M1", "time": "2027-01-02T10:00:00.000Z", "open": 1.1,
+              "high": 1.2, "low": 1.0, "close": 1.15, "tickVolume": 7, "spread": 2, "volume": 0, "complete": False}
+    deal = {"ticket": 55, "symbol": "EURUSD", "entry": "in", "profit": 0.0}
+    calls: List[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(req)
+        return httpx.Response(200, content=iter([ev("candle", candle), ev("candle", {**candle, "complete": True}), ev("deal", deal)]))
+
+    candles: List[LiveCandle] = []
+    deals: List[Deal] = []
+    s = Zeta("k", base_url="https://api.test", transport=httpx.MockTransport(handler)).account("a").stream(
+        ["EURUSD", "XAUUSD"], candles=["M1", "H1"], deals=True, on_candle=candles.append, on_deal=deals.append)
+    types: List[str] = []
+    for e in s:
+        types.append(e.type)
+        if e.type == "deal":
+            s.close()
+    assert types == ["candle", "candle", "deal"]
+    assert [c["complete"] for c in candles] == [False, True] and candles[0]["timeframe"] == "M1"
+    assert deals == [deal]
+    assert dict(calls[0].url.params) == {"symbols": "EURUSD,XAUUSD", "candles": "M1,H1", "deals": "true"}
+
+
+def test_stream_without_extras_sends_only_symbols() -> None:
+    calls: List[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(req)
+        return httpx.Response(404, json={"error": {"code": "not_found", "message": "x"}})
+
+    z = Zeta("k", base_url="https://api.test", transport=httpx.MockTransport(handler))
+    quiet: Any = lambda e, r: None  # the 404 ends each stream; without on_error it would be raised
+    z.account("a").stream(["EURUSD"], on_error=quiet).run()
+    z.account("a").stream(on_error=quiet).run()
+    z.account("a").stream(["EURUSD"], candles=[], deals=False, on_error=quiet).run()
+    assert [dict(c.url.params) for c in calls] == [{"symbols": "EURUSD"}, {}, {"symbols": "EURUSD"}]
+
+
+async def test_stream_candles_and_deals_async() -> None:
+    calls: List[httpx.Request] = []
+
+    async def body() -> AsyncIterator[bytes]:
+        yield ev("candle", {"symbol": "EURUSD", "timeframe": "H4", "complete": False})
+        yield ev("deal", {"ticket": 9})
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(req)
+        return httpx.Response(200, content=body())
+
+    async with AsyncZeta("k", base_url="https://api.test", transport=httpx.MockTransport(handler)) as z:
+        seen: List[Any] = []
+        stream = z.account("a").stream(["EURUSD"], candles=["H4"], deals=True, on_candle=lambda c: seen.append(c["timeframe"]),
+                                       on_deal=lambda d: seen.append(d["ticket"]))
+        async for e in stream:
+            if e.type == "deal":
+                stream.close()
+    assert seen == ["H4", 9]
+    assert dict(calls[0].url.params) == {"symbols": "EURUSD", "candles": "H4", "deals": "true"}
 
 
 def test_sync_stream_retry_then_fatal() -> None:

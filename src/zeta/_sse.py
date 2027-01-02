@@ -13,7 +13,7 @@ class SseMessage:
 
 @dataclass(frozen=True)
 class Event:
-    """A live event: ``type`` is status, account, positions, orders, tick, subscribed or risk.
+    """A live event: ``type`` is status, account, positions, orders, tick, subscribed, risk, candle or deal.
 
     ``data`` is the parsed JSON. ``account_id`` is set on WebSocket events.
     """

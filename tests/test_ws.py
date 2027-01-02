@@ -178,6 +178,30 @@ async def test_error_results(server: Any) -> None:
     assert UUID.match(e.idempotency_key or "")
 
 
+async def test_close_by_stop_limit_and_stop_units(server: Any) -> None:
+    async def on_msg(c: Conn, m: Msg, conns: List[Conn]) -> None:
+        await c.reply(m, {"id": "ord-1", "action": "close_by" if m["op"] == "closeBy" else "place", "status": "filled"}, status=201)
+
+    fake = await server(on_msg)
+    async with socket(fake) as ws:
+        o = await ws.close_position_by("acc", 11, 22, idempotency_key="key-00000002")
+        await ws.place_order("acc", "EURUSD", "buy", 0.01, type="stop_limit", price=1.1, stop_limit_price=1.099, sl=50, sl_units="pips")
+        await ws.modify_order("acc", 33, stop_limit_price=1.098, tp=20, tp_units="money")
+        await ws.modify_position("acc", 44, sl=1, sl_units="balance_percent")
+        with pytest.raises(ZetaError) as ei:
+            await ws.close_position_by("acc", 11, 0)
+    assert o["action"] == "close_by" and ei.value.code == "validation_failed"
+    sent = [{k: v for k, v in m.items() if k != "id"} for m in fake.conns[0].msgs]
+    assert sent[0] == {"op": "closeBy", "accountId": "acc", "ticket": 11, "by": 22, "idempotencyKey": "key-00000002"}
+    assert {k: sent[1][k] for k in ("op", "type", "price", "stopLimitPrice", "sl", "slUnits")} == {
+        "op": "order", "type": "stop_limit", "price": 1.1, "stopLimitPrice": 1.099, "sl": 50, "slUnits": "pips"}
+    assert {k: v for k, v in sent[2].items() if k != "idempotencyKey"} == {
+        "op": "modifyOrder", "accountId": "acc", "ticket": 33, "stopLimitPrice": 1.098, "tp": 20, "tpUnits": "money"}
+    assert {k: v for k, v in sent[3].items() if k != "idempotencyKey"} == {
+        "op": "modifyPosition", "accountId": "acc", "ticket": 44, "sl": 1, "slUnits": "balance_percent"}
+    assert len(sent) == 4
+
+
 async def test_reconnect_resubscribe_and_resend_trade(server: Any) -> None:
     async def on_msg(c: Conn, m: Msg, conns: List[Conn]) -> None:
         if m["op"] == "subscribe":
@@ -204,6 +228,38 @@ async def test_reconnect_resubscribe_and_resend_trade(server: Any) -> None:
     k2 = next(m for m in second if m["op"] == "order")["idempotencyKey"]
     assert k1 == k2
     assert events[:2] == ["close:1012:True", "open"]  # then the final close
+
+
+async def test_subscribe_candles_and_deals_and_resubscribe(server: Any) -> None:
+    async def on_msg(c: Conn, m: Msg, conns: List[Conn]) -> None:
+        if m["op"] == "subscribe":
+            await c.reply(m, {"accountId": m["accountId"]})
+            if m["accountId"] == "A":
+                await c.ws.send(json.dumps({"type": "candle", "accountId": "A", "data": {"symbol": "EURUSD", "timeframe": "M1", "complete": False}}))
+                await c.ws.send(json.dumps({"type": "deal", "accountId": "A", "data": {"ticket": 77}}))
+        elif m["op"] == "order":
+            if conns.index(c) == 0:
+                await c.ws.close(1012, "restart")  # dies before answering
+            else:
+                await c.reply(m, {"id": "ord-1", "status": "filled"}, status=201)
+
+    fake = await server(on_msg)
+    mine: List[Any] = []
+    heard: List[str] = []
+    async with socket(fake, max_reconnect_delay=0.05) as ws:
+        ws.on("candle", lambda d, acc: heard.append(f"candle:{acc}"))
+        ws.on("deal", lambda d, acc: heard.append(f"deal:{acc}"))
+        await ws.subscribe("A", ["EURUSD"], candles=["M1", "H1"], deals=True,
+                           on_candle=lambda c: mine.append(c["timeframe"]), on_deal=lambda d: mine.append(d["ticket"]))
+        await ws.subscribe("B", ["EURUSD"])
+        await ws.place_order("A", "EURUSD", "buy", 0.01)  # the first connection drops here; answered on the second
+    first = [m for m in fake.conns[0].msgs if m["op"] == "subscribe"]
+    assert (first[0]["symbols"], first[0]["candles"], first[0]["deals"]) == (["EURUSD"], ["M1", "H1"], True)
+    assert "candles" not in first[1] and "deals" not in first[1]
+    again = {m["accountId"]: m for m in fake.conns[1].msgs if m["op"] == "subscribe"}
+    assert (again["A"]["candles"], again["A"]["deals"]) == (["M1", "H1"], True)
+    assert "candles" not in again["B"] and "deals" not in again["B"]
+    assert mine[:2] == ["M1", 77] and heard[:2] == ["candle:A", "deal:A"]
 
 
 async def test_bad_key_stops(server: Any) -> None:
@@ -243,3 +299,79 @@ async def test_close_rejects_pending_and_timeout(server: Any) -> None:
     assert e2.value.code == "closed"
     with pytest.raises(ZetaError):
         await ws.ping()
+
+
+# ---------- release 0.2.0 ----------
+
+async def test_refused_replacement_keeps_the_previous_subscription(server: Any) -> None:
+    async def on_msg(c: Conn, m: Msg, conns: List[Conn]) -> None:
+        if m["op"] != "subscribe":
+            return
+        if m["accountId"] == "B" or len(m.get("symbols", [])) > 1:
+            await c.fail(m, {"code": "validation_failed", "message": "too many", "status": 400})
+        else:
+            await c.reply(m, {"accountId": m["accountId"]})
+
+    fake = await server(on_msg)
+    async with socket(fake) as ws:
+        await ws.subscribe("A", ["EURUSD"])
+        first = ws._subs["A"]
+        with pytest.raises(ZetaError):
+            await ws.subscribe("A", ["EURUSD", "XAUUSD"])
+        assert ws._subs["A"] is first and first.symbols == ["EURUSD"]  # the server kept the old stream: so do we
+        with pytest.raises(ZetaError):
+            await ws.subscribe("B", ["EURUSD"])
+        assert "B" not in ws._subs  # there was none before: dropped
+
+
+async def test_one_timeframe_as_str_and_on_copy(server: Any) -> None:
+    async def on_msg(c: Conn, m: Msg, conns: List[Conn]) -> None:
+        if m["op"] == "subscribe":
+            await c.reply(m, {"accountId": m["accountId"]})
+            await c.ws.send(json.dumps({"type": "copy", "accountId": m["accountId"], "data": {"id": "c1", "type": "opened"}}))
+
+    fake = await server(on_msg)
+    seen: List[str] = []
+    async with socket(fake) as ws:
+        await ws.subscribe("A", "EURUSD", candles="M1", on_copy=lambda d: seen.append(d["type"]))
+        async for e in ws:
+            break
+    sent = next(m for m in fake.conns[0].msgs if m["op"] == "subscribe")
+    assert (sent["symbols"], sent["candles"]) == (["EURUSD"], ["M1"])
+    assert seen == ["opened"]
+
+
+async def test_coroutine_handlers_run_and_report(server: Any) -> None:
+    async def on_msg(c: Conn, m: Msg, conns: List[Conn]) -> None:
+        if m["op"] == "subscribe":
+            await c.reply(m, {"accountId": m["accountId"]})
+            for bid in (1, 2):
+                await c.ws.send(json.dumps({"type": "tick", "accountId": m["accountId"], "data": {"symbol": "EURUSD", "bid": bid}}))
+
+    fake = await server(on_msg)
+    mine: List[int] = []
+    heard: List[int] = []
+    errors: List[str] = []
+    done = asyncio.Event()
+
+    async def on_tick(d: Dict[str, Any]) -> None:
+        await asyncio.sleep(0)
+        if d["bid"] == 2:
+            raise RuntimeError("boom")
+        mine.append(d["bid"])
+
+    async def listener(d: Dict[str, Any], account_id: str) -> None:
+        heard.append(d["bid"])
+
+    async def on_error(e: ZetaError) -> None:
+        errors.append(f"{e.code}:{e.message}")
+        done.set()
+
+    async with socket(fake) as ws:
+        ws.on("tick", listener)
+        ws.on("error", on_error)
+        await ws.subscribe("A", ["EURUSD"], on_tick=on_tick)
+        await asyncio.wait_for(done.wait(), 5)
+        await asyncio.sleep(0)
+        assert not ws._tasks
+    assert mine == [1] and heard == [1, 2] and errors == ["handler_error:boom"]

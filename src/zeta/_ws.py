@@ -12,7 +12,7 @@ from . import _base as b
 from ._base import UNSET, Time
 from ._errors import ZetaError
 from ._sse import Event
-from ._types import Order
+from ._types import Order, OrderType, Side, StopUnits, Timeframe
 
 try:
     from websockets.asyncio.client import connect as _ws_connect
@@ -32,6 +32,8 @@ class _Pending:
 @dataclass
 class _Sub:
     symbols: Optional[List[str]]
+    candles: Optional[List[str]] = None
+    deals: bool = False
     handlers: Dict[str, Any] = field(default_factory=dict)
 
 
@@ -79,6 +81,7 @@ class ZetaSocket:
         self._queue: "asyncio.Queue[Optional[Event]]" = asyncio.Queue(maxsize=queue_size)
         self._task: Optional["asyncio.Task[None]"] = None
         self._fatal: Optional[ZetaError] = None
+        self._tasks: Set["asyncio.Future[Any]"] = set()  # handlers that returned a coroutine, until they are done
 
     # ---- lifecycle ----
 
@@ -124,7 +127,7 @@ class ZetaSocket:
     # ---- events ----
 
     def on(self, event: str, fn: Listener) -> Callable[[], None]:
-        """Listeners: tick / account / positions / orders / status / subscribed / risk get ``(data, account_id)``;
+        """Listeners: tick / account / positions / orders / status / subscribed / risk / candle / deal / copy get ``(data, account_id)``;
         open, close (``code, reason, will_reconnect``), error (``ZetaError``), reconnecting (``attempt, delay``).
         Coroutine functions are scheduled as tasks. Returns a function that removes the listener."""
         self._listeners.setdefault(event, set()).add(fn)
@@ -142,36 +145,61 @@ class ZetaSocket:
 
     # ---- requests ----
 
-    async def subscribe(self, account_id: str, symbols: Optional[Iterable[str]] = None, *,
+    async def subscribe(self, account_id: str, symbols: Union[str, Iterable[str], None] = None, *,
+                        candles: Union[str, Iterable[Timeframe], None] = None, deals: bool = False,
                         on_tick: Optional[Listener] = None, on_account: Optional[Listener] = None,
                         on_positions: Optional[Listener] = None, on_orders: Optional[Listener] = None,
                         on_status: Optional[Listener] = None, on_subscribed: Optional[Listener] = None,
-                        on_risk: Optional[Listener] = None,
+                        on_risk: Optional[Listener] = None, on_candle: Optional[Listener] = None,
+                        on_deal: Optional[Listener] = None, on_copy: Optional[Listener] = None,
                         on_event: Optional[Listener] = None) -> Dict[str, Any]:
-        """Current state at once, then every change. Calling it again replaces the symbols."""
-        syms = list(symbols) if symbols is not None else None
+        """Current state at once, then every change. Calling it again replaces the symbols, candles and deals.
+
+        ``candles=["M1", "H1"]`` adds ``candle`` events for every symbol given (up to 3 timeframes, symbols
+        times timeframes at most 20); ``deals=True`` adds a ``deal`` event for every deal made from then on.
+        A str is one symbol or one timeframe. Handlers may be coroutine functions: they are run as tasks.
+        A replacement the server refuses (4xx) leaves the subscription as it was."""
+        syms = b.str_list(symbols) if symbols is not None else None
+        tfs = b.str_list(candles) if candles else None
         handlers = {"on_tick": on_tick, "on_account": on_account, "on_positions": on_positions, "on_orders": on_orders,
-                    "on_status": on_status, "on_subscribed": on_subscribed, "on_risk": on_risk, "on_event": on_event}
-        self._subs[account_id] = _Sub(syms, {k: v for k, v in handlers.items() if v})
-        msg: Dict[str, Any] = {"op": "subscribe", "accountId": account_id}
-        if syms is not None:
-            msg["symbols"] = syms
+                    "on_status": on_status, "on_subscribed": on_subscribed, "on_risk": on_risk,
+                    "on_candle": on_candle, "on_deal": on_deal, "on_copy": on_copy, "on_event": on_event}
+        sub = _Sub(syms, tfs, bool(deals), {k: v for k, v in handlers.items() if v})
+        previous = self._subs.get(account_id)
+        self._subs[account_id] = sub
+        msg = self._sub_msg(account_id, sub)
         try:
             return dict(await self._request(msg))
         except ZetaError as e:
-            if 400 <= e.status < 500:
-                self._subs.pop(account_id, None)
+            if 400 <= e.status < 500 and self._subs.get(account_id) is sub:
+                if previous is not None:
+                    self._subs[account_id] = previous  # the server keeps the stream it had
+                else:
+                    self._subs.pop(account_id, None)
             raise
+
+    @staticmethod
+    def _sub_msg(account_id: str, sub: _Sub) -> Dict[str, Any]:
+        msg: Dict[str, Any] = {"op": "subscribe", "accountId": account_id}
+        if sub.symbols is not None:
+            msg["symbols"] = sub.symbols
+        if sub.candles:
+            msg["candles"] = sub.candles
+        if sub.deals:
+            msg["deals"] = True
+        return msg
 
     async def unsubscribe(self, account_id: str) -> None:
         self._subs.pop(account_id, None)
         await self._request({"op": "unsubscribe", "accountId": account_id})
 
-    async def place_order(self, account_id: str, symbol: str, side: str, volume: float, *, type: str = "market",
+    async def place_order(self, account_id: str, symbol: str, side: Side, volume: float, *, type: OrderType = "market",
                           price: Optional[float] = None, sl: Optional[float] = None, tp: Optional[float] = None,
                           deviation: Optional[int] = None, expiration: Optional[Time] = None, comment: Optional[str] = None,
-                          client_ref: Optional[str] = None, adjust_stops: bool = False, idempotency_key: Optional[str] = None) -> Order:
-        body = b.place_body(symbol, side, volume, type, price, sl, tp, deviation, expiration, comment, client_ref, adjust_stops)
+                          client_ref: Optional[str] = None, adjust_stops: bool = False, stop_limit_price: Optional[float] = None,
+                          sl_units: Optional[StopUnits] = None, tp_units: Optional[StopUnits] = None, idempotency_key: Optional[str] = None) -> Order:
+        body = b.place_body(symbol, side, volume, type, price, sl, tp, deviation, expiration, comment, client_ref, adjust_stops,
+                            stop_limit_price, sl_units, tp_units)
         return await self._trade({"op": "order", "accountId": account_id, **body}, idempotency_key)
 
     async def close_position(self, account_id: str, ticket: int, *, volume: Optional[float] = None,
@@ -179,16 +207,25 @@ class ZetaSocket:
         b.ticket_str(ticket)
         return await self._trade({"op": "close", "accountId": account_id, "ticket": ticket, **b.close_body(volume, comment)}, idempotency_key)
 
-    async def modify_position(self, account_id: str, ticket: int, *, sl: Optional[float] = UNSET, tp: Optional[float] = UNSET,
-                              adjust_stops: bool = False, idempotency_key: Optional[str] = None) -> Order:
+    async def close_position_by(self, account_id: str, ticket: int, by: int, *, idempotency_key: Optional[str] = None) -> Order:
+        """Closes a position against an opposite position of the same symbol (``by`` is its ticket)."""
         b.ticket_str(ticket)
-        return await self._trade({"op": "modifyPosition", "accountId": account_id, "ticket": ticket, **b.modify_body(adjust_stops, sl=sl, tp=tp)}, idempotency_key)
+        return await self._trade({"op": "closeBy", "accountId": account_id, "ticket": ticket, "by": b.by_ticket(by)}, idempotency_key)
 
-    async def modify_order(self, account_id: str, ticket: int, *, price: Optional[float] = UNSET, sl: Optional[float] = UNSET,
-                           tp: Optional[float] = UNSET, expiration: Optional[Time] = UNSET,
-                           adjust_stops: bool = False, idempotency_key: Optional[str] = None) -> Order:
+    async def modify_position(self, account_id: str, ticket: int, *, sl: Optional[float] = UNSET, tp: Optional[float] = UNSET,
+                              adjust_stops: bool = False, sl_units: Optional[StopUnits] = None, tp_units: Optional[StopUnits] = None,
+                              idempotency_key: Optional[str] = None) -> Order:
         b.ticket_str(ticket)
-        body = b.modify_body(adjust_stops, price=price, sl=sl, tp=tp, expiration=expiration)
+        body = b.modify_body(adjust_stops, sl_units, tp_units, sl=sl, tp=tp)
+        return await self._trade({"op": "modifyPosition", "accountId": account_id, "ticket": ticket, **body}, idempotency_key)
+
+    async def modify_order(self, account_id: str, ticket: int, *, price: float = UNSET, sl: Optional[float] = UNSET,
+                           tp: Optional[float] = UNSET, expiration: Optional[Time] = UNSET,
+                           adjust_stops: bool = False, stop_limit_price: float = UNSET,
+                           sl_units: Optional[StopUnits] = None, tp_units: Optional[StopUnits] = None, idempotency_key: Optional[str] = None) -> Order:
+        b.ticket_str(ticket)
+        b.not_none(price=price, stop_limit_price=stop_limit_price)
+        body = b.modify_body(adjust_stops, sl_units, tp_units, price=price, stopLimitPrice=stop_limit_price, sl=sl, tp=tp, expiration=expiration)
         return await self._trade({"op": "modifyOrder", "accountId": account_id, "ticket": ticket, **body}, idempotency_key)
 
     async def cancel_order(self, account_id: str, ticket: int, *, idempotency_key: Optional[str] = None) -> Order:
@@ -297,10 +334,7 @@ class ZetaSocket:
         for account_id, sub in list(self._subs.items()):
             if account_id in pending_subs:
                 continue
-            msg: Dict[str, Any] = {"op": "subscribe", "id": f"__resub:{account_id}", "accountId": account_id}
-            if sub.symbols is not None:
-                msg["symbols"] = sub.symbols
-            await self._send(msg)
+            await self._send({**self._sub_msg(account_id, sub), "id": f"__resub:{account_id}"})
         for p in list(self._pending.values()):
             await self._send(p.msg)
 
@@ -324,10 +358,13 @@ class ZetaSocket:
         sub = self._subs.get(account_id)
         if sub and sub.handlers:
             try:
-                b.dispatch(sub.handlers, Event(t, data, account_id))
+                b.dispatch(sub.handlers, Event(t, data, account_id), lambda r: b.spawn(r, self._tasks, self._handler_failed))
             except Exception as e:
-                self._emit("error", ZetaError(0, "handler_error", str(e)))
+                self._handler_failed(e)
         return True
+
+    def _handler_failed(self, e: BaseException) -> None:
+        self._emit("error", b.handler_error(e))
 
     async def _on_result(self, msg: Dict[str, Any]) -> bool:
         rid = msg.get("id")
@@ -382,9 +419,7 @@ class ZetaSocket:
     def _emit(self, event: str, *args: Any) -> None:
         for fn in list(self._listeners.get(event, ())):
             try:
-                r = fn(*args)
-                if asyncio.iscoroutine(r):
-                    asyncio.ensure_future(r)
+                b.spawn(fn(*args), self._tasks, lambda e: None)
             except Exception:
                 pass
 
